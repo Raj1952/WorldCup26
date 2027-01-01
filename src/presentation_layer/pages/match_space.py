@@ -21,6 +21,7 @@ from src.presentation_layer.theme import DARK
 from src.presentation_layer.charts.ternary import ternary_scatter
 from src.data_layer.team_aliases import get_flag_code
 from src.presentation_layer.flags import flag_img
+from src.presentation_layer.pages.today import _tournament_complete
 
 _PREDICTIONS_PATH = Path("predictions.parquet")
 _DB_PATH          = Path("data/tempo.db")
@@ -36,19 +37,19 @@ _REQUIRED_COLS = frozenset({
 # ── Data loading ──────────────────────────────────────────────────────────────
 
 @st.cache_data(ttl=120)
-def _load() -> pd.DataFrame:
+def _load() -> pd.DataFrame | None:
     if not _PREDICTIONS_PATH.exists():
-        return pd.DataFrame()
+        return None
     try:
         df = pd.read_parquet(_PREDICTIONS_PATH)
         if not _REQUIRED_COLS.issubset(df.columns):
-            return pd.DataFrame()
+            return None
         df["top_factors"] = df["top_factors"].apply(
             lambda x: json.loads(x) if isinstance(x, str) else (x if isinstance(x, list) else [])
         )
         return df
     except Exception:
-        return pd.DataFrame()
+        return None
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -319,7 +320,7 @@ def render(theme=DARK) -> None:
     )
 
     df = _load()
-    if df.empty:
+    if df is None:
         if _PREDICTIONS_PATH.exists():
             st.markdown(
                 '<div class="no-data"><h3>Predictions file is missing or corrupted</h3>'
@@ -336,7 +337,7 @@ def render(theme=DARK) -> None:
         return
 
     today_str = str(date.today())
-    upcoming  = (
+    upcoming = (
         df[df["date"] >= today_str]
         .pipe(lambda d: d[d["p_home"].notna()])
         .copy()
@@ -345,7 +346,17 @@ def render(theme=DARK) -> None:
     )
 
     if upcoming.empty:
-        st.info("No upcoming matches with concrete predictions. Check back after the next daily refresh.")
+        if _tournament_complete(db_path=str(_DB_PATH)):
+            st.markdown(
+                '<div class="no-data">'
+                '<h3>The 2026 World Cup is complete</h3>'
+                '<p>All 104 matches have been played. See <strong>Bracket</strong> for '
+                'the final result and <strong>Model Report</strong> for evaluation metrics.</p>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info("No upcoming matches with concrete predictions. Check back after the next daily refresh.")
         return
 
     # Ternary chart is meaningless with fewer than 3 points — show cards instead.

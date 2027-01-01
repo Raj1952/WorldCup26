@@ -18,8 +18,10 @@ from src.presentation_layer.components.share_card import (
     share_html,
     share_png,
 )
+from src.presentation_layer.pages.today import _tournament_complete
 
 _PREDICTIONS_PATH = Path("predictions.parquet")
+_DB_PATH = Path("data/tempo.db")
 
 _REQUIRED_COLS = frozenset({
     "match_id", "date", "home_team", "away_team",
@@ -29,16 +31,16 @@ _REQUIRED_COLS = frozenset({
 
 
 @st.cache_data(ttl=120)
-def _load() -> pd.DataFrame:
+def _load() -> pd.DataFrame | None:
     if not _PREDICTIONS_PATH.exists():
-        return pd.DataFrame()
+        return None
     try:
         df = pd.read_parquet(_PREDICTIONS_PATH)
         if not _REQUIRED_COLS.issubset(df.columns):
-            return pd.DataFrame()
+            return None
         return df
     except Exception:
-        return pd.DataFrame()
+        return None
 
 
 def render(theme=DARK) -> None:
@@ -53,7 +55,7 @@ def render(theme=DARK) -> None:
     )
 
     df = _load()
-    if df.empty:
+    if df is None:
         if _PREDICTIONS_PATH.exists():
             st.markdown(
                 '<div class="no-data"><h3>Predictions file is missing or corrupted</h3>'
@@ -76,10 +78,19 @@ def render(theme=DARK) -> None:
         .reset_index(drop=True)
     )
     if matches.empty:
-        st.markdown(
-            '<div class="no-data"><h3>No matches with known teams available</h3></div>',
-            unsafe_allow_html=True,
-        )
+        if _tournament_complete(db_path=str(_DB_PATH)):
+            st.markdown(
+                '<div class="no-data">'
+                '<h3>The 2026 World Cup is complete</h3>'
+                '<p>All 104 matches have finished — no upcoming match cards remain.</p>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="no-data"><h3>No matches with known teams available</h3></div>',
+                unsafe_allow_html=True,
+            )
         return
 
     # Match selector

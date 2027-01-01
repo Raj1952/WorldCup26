@@ -131,20 +131,30 @@ def _run_simulation() -> pd.DataFrame | None:
 # ── HTML helpers ──────────────────────────────────────────────────────────────
 
 def _hero_html(df: pd.DataFrame) -> str:
-    top  = df.iloc[0]
+    top = df.iloc[0]
     team = str(top["team"])
-    pct  = float(top["champion_pct"])
-    std  = float(top["champion_std"])
+    pct = float(top["champion_pct"])
+    std = float(top["champion_std"])
     ci95 = std * 1.96
     flag = flag_img(get_flag_code(team), width=32, team_name=team)
+    if pct >= 0.999:
+        return f"""
+<div class="bracket-hero-block">
+  <div class="bracket-hero-main">
+    <span class="bracket-hero-flag">{flag}</span>
+    <span class="bracket-hero-team">{team}</span>
+    <span class="bracket-hero-pct">CHAMPION</span>
+    <span class="bracket-hero-label">· 2026 FIFA World Cup winner (final result settled)</span>
+  </div>
+</div>"""
     # Second favorite
     ctx = ""
     if len(df) > 1:
-        s2   = df.iloc[1]
-        t2   = str(s2["team"])
-        p2   = float(s2["champion_pct"])
-        f2   = flag_img(get_flag_code(t2), width=20, team_name=t2)
-        ctx  = (
+        s2 = df.iloc[1]
+        t2 = str(s2["team"])
+        p2 = float(s2["champion_pct"])
+        f2 = flag_img(get_flag_code(t2), width=20, team_name=t2)
+        ctx = (
             f'<span class="bracket-hero-ctx">'
             f' · ahead of {f2} {t2} ({p2:.1%})'
             f'</span>'
@@ -435,7 +445,14 @@ def render(theme=DARK) -> None:
     st.markdown(_hero_html(df), unsafe_allow_html=True)
 
     # ── Projected chip ────────────────────────────────────────────────────────
-    st.markdown(_projected_chip_html(), unsafe_allow_html=True)
+    settled = float(df.iloc[0]["champion_pct"]) >= 0.999
+    if settled:
+        st.markdown(
+            '<span class="projected-chip">Tournament complete · official bracket results</span>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(_projected_chip_html(), unsafe_allow_html=True)
 
     # ── Road-to-final ladder ──────────────────────────────────────────────────
     st.markdown(
@@ -451,9 +468,8 @@ def render(theme=DARK) -> None:
     st.markdown(
         '<p style="color:var(--text-muted);font-size:0.72rem;'
         'font-family:\'JetBrains Mono\',monospace;margin:-0.5rem 0 1rem;">'
-        'Knockout bracket: re-seeded by Elo before each round · '
-        'no draw in knockout matches · values are projected, not confirmed'
-        '</p>',
+        'Knockout bracket: real FIFA 2026 bracket (matches 73–104) · '
+        'settled results fixed at 100%, remaining ties simulated</p>',
         unsafe_allow_html=True,
     )
 

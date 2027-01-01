@@ -10,7 +10,7 @@ Idempotent — safe to re-run at any time.
 
 from __future__ import annotations
 
-__all__ = ["ingest_live", "resolve_knockout_slots"]
+__all__ = ["ingest_live", "resolve_knockout_slots", "prune_stale_fixtures"]
 
 import hashlib
 import json
@@ -136,6 +136,18 @@ def _fetch_fdorg(api_key: str) -> list[dict]:
     return matches
 
 
+_FDORG_STAGE_MAP = {
+    "FINAL": "Final",
+    "THIRD_PLACE": "3P",
+    "SEMI_FINALS": "SF",
+    "QUARTER_FINALS": "QF",
+    "LAST_16": "R16",
+    "ROUND_OF_16": "R16",
+    "LAST_32": "R32",
+    "ROUND_OF_32": "R32",
+}
+
+
 def _parse_fdorg(raw_matches: list[dict]) -> list[dict]:
     records = []
     for m in raw_matches:
@@ -144,10 +156,9 @@ def _parse_fdorg(raw_matches: list[dict]) -> list[dict]:
             time = m["utcDate"][11:16]
             home = resolve_alias(m["homeTeam"]["name"])
             away = resolve_alias(m["awayTeam"]["name"])
-            stage_raw = m.get("stage", "GROUP_STAGE")
-            is_group = "GROUP" in stage_raw
-            stage = "group" if is_group else "knockout"
-            group_label = m.get("group", "").replace("GROUP_", "") or stage_raw[:3]
+            stage_raw = m.get("stage", "GROUP_STAGE") or "GROUP_STAGE"
+            raw_group = (m.get("group") or "").replace("GROUP_", "").strip()
+            group_label = raw_group or _FDORG_STAGE_MAP.get(stage_raw, stage_raw[:3])
             score = m.get("score", {})
             ft = score.get("fullTime", {})
             h_score = ft.get("home")
@@ -455,6 +466,119 @@ def resolve_knockout_slots(
     logger.info("Knockout slot resolution complete.")
 
 
+def prune_stale_fixtures(
+    conn: sqlite3.Connection,
+    manual_results_path: str = "data/manual_results.csv",
+) -> int:
+    """
+    Remove stale placeholder and duplicate fixture rows from wc2026_fixtures.
+
+    Why duplicates occur:
+      - _fixture_id hashes (date, home_team, away_team), so resolving a slot
+        like '2A vs 2B' -> 'South Africa vs Canada' inserts a new row and
+        leaves the old unplayed placeholder row behind.
+      - resolve_knockout_slots() updates W/L placeholders in place, which can
+        later collide with the feed's canonical row under a different match_id.
+
+    Safe rules:
+      1. Prefer rows referenced by match_id in manual_results.csv.
+      2. Dedupe exact (date, kickoff_time, home_team, away_team) duplicates.
+      3. For any knockout timeslot (date, kickoff_time) that has a played
+         knockout row (group_label not in A..L), remove unplayed or duplicate
+         rows sharing that exact (date, kickoff_time) — including stale rows
+         whose group_label was mis-tagged (e.g. Final tagged 'F').
+      4. Never touch simultaneous distinct group-stage fixtures.
+
+    Returns the number of deleted rows.
+    """
+    manual_ids: set[str] = set()
+    mp = Path(manual_results_path)
+    if mp.exists():
+        try:
+            mdf = pd.read_csv(mp)
+            if "match_id" in mdf.columns:
+                manual_ids = {str(x).strip() for x in mdf["match_id"].dropna()}
+        except Exception:
+            pass
+
+    has_updated_at = any(
+        r[1] == "updated_at"
+        for r in conn.execute("PRAGMA table_info(wc2026_fixtures)")
+    )
+    upd_col = ", updated_at" if has_updated_at else ""
+    df = pd.read_sql(
+        f"SELECT match_id, date, kickoff_time, home_team, away_team, "
+        f"       group_label, home_score, away_score{upd_col} "
+        "FROM wc2026_fixtures",
+        conn,
+    )
+    if df.empty:
+        return 0
+    if not has_updated_at:
+        df["updated_at"] = ""
+
+    group_labels = set("ABCDEFGHIJKL")
+    ko_labels = {"R32", "R16", "QF", "SF", "3P", "Final"}
+
+    df["_has_score"] = df["home_score"].notna().astype(int)
+    df["_conc"] = df.apply(
+        lambda r: _concrete_score(r["home_team"]) + _concrete_score(r["away_team"]),
+        axis=1,
+    )
+    df["_is_manual"] = df["match_id"].astype(str).isin(manual_ids).astype(int)
+    df["_proper_ko"] = df["group_label"].isin(ko_labels).astype(int)
+    df["_is_group"] = df["group_label"].isin(group_labels).astype(int)
+
+    to_delete: set[str] = set()
+
+    # Pass 1: exact (date, kickoff_time, home_team, away_team) duplicates
+    ranked = df.sort_values(
+        ["_has_score", "_conc", "_is_manual", "_proper_ko", "updated_at"],
+        ascending=[False, False, False, False, False],
+    )
+    for _, grp in ranked.groupby(["date", "kickoff_time", "home_team", "away_team"], sort=False):
+        if len(grp) > 1:
+            to_delete.update(grp["match_id"].iloc[1:].tolist())
+
+    df_left = ranked[~ranked["match_id"].isin(to_delete)].copy()
+
+    # Pass 2: knockout timeslot cleanup (only when a knockout row exists for that slot)
+    ko_slots = set(
+        zip(
+            df_left.loc[df_left["_is_group"] == 0, "date"],
+            df_left.loc[df_left["_is_group"] == 0, "kickoff_time"],
+        )
+    )
+    for slot_date, slot_time in ko_slots:
+        slot_rows = df_left[
+            (df_left["date"] == slot_date) & (df_left["kickoff_time"] == slot_time)
+        ]
+        if len(slot_rows) <= 1:
+            continue
+        # Only prune stale/duplicate rows when there is a played row (or a strictly
+        # more concrete unplayed row) claiming this knockout timeslot.
+        best = slot_rows.iloc[0]
+        if best["_has_score"] == 1:
+            for _, other in slot_rows.iloc[1:].iterrows():
+                # Never delete a distinct played group-stage fixture
+                if other["_has_score"] == 1 and other["_is_group"] == 1:
+                    continue
+                to_delete.add(str(other["match_id"]))
+        else:
+            for _, other in slot_rows.iloc[1:].iterrows():
+                if other["_is_group"] == 0 and other["_conc"] < best["_conc"]:
+                    to_delete.add(str(other["match_id"]))
+
+    if to_delete:
+        conn.executemany(
+            "DELETE FROM wc2026_fixtures WHERE match_id=?",
+            [(mid,) for mid in to_delete],
+        )
+        conn.commit()
+        logger.info("Pruned %d stale/duplicate fixture row(s).", len(to_delete))
+    return len(to_delete)
+
+
 # ── main entry point ─────────────────────────────────────────────────────────
 
 def ingest_live(db_path: str = DB_PATH) -> int:
@@ -521,6 +645,9 @@ def ingest_live(db_path: str = DB_PATH) -> int:
 
     # Resolve W/L slot codes for any knockout rounds where results are in
     resolve_knockout_slots(conn, manual_results_path=str(MANUAL_CSV))
+
+    # Remove stale placeholder and duplicate rows left behind by hash changes
+    prune_stale_fixtures(conn, manual_results_path=str(MANUAL_CSV))
 
     conn.close()
     logger.info("Upserted %d WC2026 fixtures", upserted)

@@ -13,8 +13,12 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from src.data_layer.ingest_live import _fixture_id, resolve_knockout_slots
-from src.intelligence_layer.predict import _is_concrete_team
+from src.data_layer.ingest_live import (
+    _fixture_id,
+    prune_stale_fixtures,
+    resolve_knockout_slots,
+)
+from src.intelligence_layer.predict import _is_concrete_team, predict_upcoming
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -234,3 +238,94 @@ class TestTournamentComplete:
 
         from src.presentation_layer.pages.today import _tournament_complete
         assert _tournament_complete(db_path=db) is False
+
+
+class TestPruneStaleFixtures:
+    def test_prunes_stale_placeholders_and_keeps_played(self, tmp_path):
+        db = str(tmp_path / "t.db")
+        _make_db(db)
+        _insert(db, "2026-06-28", "12:00", "2A", "2B", "R32")
+        played_id = _insert(db, "2026-06-28", "12:00", "South Africa", "Canada", "R32", 0, 1)
+
+        conn = sqlite3.connect(db)
+        removed = prune_stale_fixtures(conn)
+        rows = conn.execute("SELECT match_id, home_team, away_team FROM wc2026_fixtures").fetchall()
+        conn.close()
+
+        assert removed == 1
+        assert rows == [(played_id, "South Africa", "Canada")]
+
+    def test_prunes_mislabeled_stale_final_row(self, tmp_path):
+        db = str(tmp_path / "t.db")
+        _make_db(db)
+        _insert(db, "2026-07-19", "15:00", "Portugal", "Argentina", "F")
+        final_id = _insert(db, "2026-07-19", "15:00", "Spain", "Argentina", "Final", 0, 0)
+
+        conn = sqlite3.connect(db)
+        removed = prune_stale_fixtures(conn)
+        rows = conn.execute("SELECT match_id, group_label FROM wc2026_fixtures").fetchall()
+        conn.close()
+
+        assert removed == 1
+        assert rows == [(final_id, "Final")]
+
+    def test_preserves_simultaneous_group_matches(self, tmp_path):
+        db = str(tmp_path / "t.db")
+        _make_db(db)
+        _insert(db, "2026-06-25", "18:00", "Japan", "Sweden", "F", 1, 1)
+        _insert(db, "2026-06-25", "18:00", "Tunisia", "Netherlands", "F", 1, 3)
+
+        conn = sqlite3.connect(db)
+        removed = prune_stale_fixtures(conn)
+        count = conn.execute("SELECT COUNT(*) FROM wc2026_fixtures").fetchone()[0]
+        conn.close()
+
+        assert removed == 0
+        assert count == 2
+
+    def test_prefers_manual_results_match_id_on_exact_dup(self, tmp_path):
+        db = str(tmp_path / "t.db")
+        _make_db(db)
+        keep_id = _insert(db, "2026-07-11", "17:00", "Norway", "England", "QF", 1, 1)
+        conn = sqlite3.connect(db)
+        conn.execute(
+            "INSERT INTO wc2026_fixtures "
+            "(match_id,date,kickoff_time,home_team,away_team,group_label,home_score,away_score) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            ("wc26-dup00001", "2026-07-11", "17:00", "Norway", "England", "QF", 1, 1),
+        )
+        conn.commit()
+        manual_csv = tmp_path / "manual_results.csv"
+        manual_csv.write_text(
+            "match_id,date,home_team,away_team,home_score,away_score,tournament,notes,knockout_winner\n"
+            f"{keep_id},2026-07-11,Norway,England,1,1,FIFA World Cup 2026,pens,England\n",
+            encoding="utf-8",
+        )
+        removed = prune_stale_fixtures(conn, manual_results_path=str(manual_csv))
+        remaining = conn.execute("SELECT match_id FROM wc2026_fixtures").fetchall()
+        conn.close()
+
+        assert removed == 1
+        assert remaining == [(keep_id,)]
+
+
+class TestEmptyPredictionsSchema:
+    def test_predict_upcoming_writes_empty_schema_when_complete(self, tmp_path, monkeypatch):
+        import src.intelligence_layer.predict as pred_mod
+        db = str(tmp_path / "t.db")
+        _make_db(db)
+        _insert(db, "2026-07-19", "15:00", "Spain", "Argentina", "Final", 0, 0)
+        out_path = tmp_path / "predictions.parquet"
+        monkeypatch.setattr(pred_mod, "PREDICTIONS_PATH", out_path)
+
+        df = predict_upcoming(db_path=db)
+        assert df.empty
+        assert out_path.exists()
+        reloaded = pd.read_parquet(out_path)
+        assert len(reloaded) == 0
+        for col in [
+            "match_id", "date", "home_team", "away_team",
+            "p_home", "p_draw", "p_away", "top_factors",
+            "model_version", "created_at",
+        ]:
+            assert col in reloaded.columns

@@ -38,6 +38,40 @@ from .registry import get_live_model
 logger = logging.getLogger(__name__)
 
 PREDICTIONS_PATH = Path("predictions.parquet")
+PREDICTIONS_COLUMNS = [
+    "match_id",
+    "date",
+    "kickoff_time",
+    "home_team",
+    "away_team",
+    "group_label",
+    "is_projected",
+    "p_home",
+    "p_draw",
+    "p_away",
+    "top_factors",
+    "model_version",
+    "created_at",
+]
+
+
+def _empty_predictions_df() -> pd.DataFrame:
+    """Return a 0-row DataFrame matching the predictions.parquet schema."""
+    return pd.DataFrame({
+        "match_id": pd.Series(dtype="object"),
+        "date": pd.Series(dtype="object"),
+        "kickoff_time": pd.Series(dtype="object"),
+        "home_team": pd.Series(dtype="object"),
+        "away_team": pd.Series(dtype="object"),
+        "group_label": pd.Series(dtype="object"),
+        "is_projected": pd.Series(dtype="bool"),
+        "p_home": pd.Series(dtype="float64"),
+        "p_draw": pd.Series(dtype="float64"),
+        "p_away": pd.Series(dtype="float64"),
+        "top_factors": pd.Series(dtype="object"),
+        "model_version": pd.Series(dtype="object"),
+        "created_at": pd.Series(dtype="object"),
+    })
 
 
 def predict_upcoming(db_path: str = "data/tempo.db") -> pd.DataFrame:
@@ -45,12 +79,6 @@ def predict_upcoming(db_path: str = "data/tempo.db") -> pd.DataFrame:
     Load live model, run predictions for all scheduled WC2026 fixtures,
     write predictions.parquet.  Returns the predictions DataFrame.
     """
-    model, meta = get_live_model()
-    if model is None:
-        logger.error("No live model in registry — run training first.")
-        return pd.DataFrame()
-
-    model_version = meta["version"]
     now = datetime.utcnow().isoformat()
 
     # Filter: "no final result yet" — NOT "date in the future".
@@ -73,7 +101,17 @@ def predict_upcoming(db_path: str = "data/tempo.db") -> pd.DataFrame:
 
     if fixtures.empty:
         logger.warning("No upcoming fixtures found in wc2026_fixtures table.")
+        empty = _empty_predictions_df()
+        empty.to_parquet(PREDICTIONS_PATH, index=False)
+        logger.info("Wrote empty predictions file → %s", PREDICTIONS_PATH)
+        return empty
+
+    model, meta = get_live_model()
+    if model is None:
+        logger.error("No live model in registry — run training first.")
         return pd.DataFrame()
+
+    model_version = meta["version"]
 
     logger.info("Predicting %d upcoming fixtures …", len(fixtures))
     rows = []
@@ -142,7 +180,9 @@ def predict_upcoming(db_path: str = "data/tempo.db") -> pd.DataFrame:
 
     if not rows:
         logger.warning("No predictions generated.")
-        return pd.DataFrame()
+        empty = _empty_predictions_df()
+        empty.to_parquet(PREDICTIONS_PATH, index=False)
+        return empty
 
     df = pd.DataFrame(rows)
     df.to_parquet(PREDICTIONS_PATH, index=False)

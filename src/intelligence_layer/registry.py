@@ -70,7 +70,7 @@ def promote_if_better(model, metrics: dict, model_type: str = "xgboost") -> bool
         entry = {
             "version": version,
             "model_type": model_type,
-            "model_path": str(model_path),
+            "model_path": model_path.as_posix(),
             "log_loss_test": new_ll,
             "accuracy_test": metrics.get("accuracy"),
             "brier_test": metrics.get("brier"),
