@@ -634,6 +634,10 @@ button[title="Open sidebar"]               {{ display: none !important; }}
   font-family: var(--ff-display); font-size: 1.15rem; font-weight: 800;
   color: var(--text); margin: 0 0 0.5rem 0;
 }}
+.no-data p {{
+  margin: 0.35rem auto 0; max-width: 58ch; line-height: 1.55;
+  text-align: center;
+}}
 .no-data code {{
   background: var(--surface-raised); border: 1px solid var(--border);
   border-radius: 5px; padding: 3px 8px; font-family: var(--ff-mono);
@@ -803,6 +807,204 @@ div[data-testid="stRadio"] p {{
   margin: 0 !important;
   color: inherit !important;
   line-height: 1 !important;
+}}
+
+/* ── Post-tournament archive components ─────────────────────────────────── */
+.archive-hero {{
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.35rem 1.5rem 1.2rem;
+  margin: 0.25rem 0 1.25rem;
+  overflow: hidden;
+}}
+.archive-hero-rail {{
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--win) 0% 33.3%, var(--draw) 33.3% 66.6%, var(--loss) 66.6% 100%);
+}}
+.archive-eyebrow {{
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.5rem;
+  font-family: var(--ff-mono); font-size: 0.66rem;
+  text-transform: uppercase; letter-spacing: 0.09em;
+  color: var(--text-muted); margin-bottom: 0.55rem;
+}}
+.archive-title {{
+  font-family: var(--ff-display); font-weight: 900;
+  font-size: clamp(1.35rem, 2.5vw, 1.95rem);
+  letter-spacing: -0.025em; line-height: 1.12;
+  color: var(--text); margin: 0 0 0.35rem;
+}}
+.archive-lead {{
+  font-family: var(--ff-body); font-size: 0.9rem; line-height: 1.5;
+  color: var(--text-muted); margin: 0 0 1rem; max-width: 72ch;
+}}
+.kpi-strip {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}}
+.kpi-tile {{
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.78rem 0.9rem;
+}}
+.kpi-tile--gold {{
+  border-color: rgba(232,184,75,0.42);
+  background: linear-gradient(180deg, rgba(232,184,75,0.06), var(--surface-raised));
+}}
+.kpi-label {{
+  font-family: var(--ff-mono); font-size: 0.62rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-muted); margin-bottom: 4px;
+}}
+.kpi-value {{
+  font-family: var(--ff-mono); font-size: 1.48rem; font-weight: 700;
+  color: var(--gold); line-height: 1.08; font-variant-numeric: tabular-nums;
+}}
+.kpi-value--win {{ color: var(--win); }}
+.kpi-value--text {{ color: var(--text); font-family: var(--ff-display); font-size: 1.25rem; font-weight: 800; }}
+.kpi-sub {{
+  font-family: var(--ff-mono); font-size: 0.64rem;
+  color: var(--text-muted); margin-top: 4px; line-height: 1.35;
+}}
+
+/* Verdict badges */
+.verdict-badge {{
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--ff-mono); font-size: 0.61rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 2px 8px; border-radius: 5px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}}
+.verdict-hit {{
+  color: var(--win); background: rgba(76,168,130,0.12);
+  border: 1px solid rgba(76,168,130,0.34);
+}}
+.verdict-ko {{
+  color: var(--gold); background: rgba(232,184,75,0.11);
+  border: 1px solid rgba(232,184,75,0.36);
+}}
+.verdict-miss {{
+  color: var(--loss); background: rgba(201,100,92,0.12);
+  border: 1px solid rgba(201,100,92,0.34);
+}}
+.verdict-neutral {{
+  color: var(--text-muted); background: var(--surface-raised);
+  border: 1px dashed var(--border);
+}}
+
+/* Side-by-side prediction vs actual cards */
+.rec-card {{
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.7rem;
+  border-left: 3px solid var(--border);
+  transition: border-color var(--anim-fast) var(--ease-fast);
+}}
+.rec-card:hover {{ border-color: rgba(232,184,75,0.35); }}
+.rec-card--hit {{ border-left-color: var(--win); }}
+.rec-card--ko {{ border-left-color: var(--gold); }}
+.rec-card--miss {{ border-left-color: var(--loss); }}
+.rec-head {{
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.65rem;
+}}
+.rec-teams {{
+  display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: 0.65rem; margin-bottom: 0.65rem;
+}}
+.rec-team {{
+  display: flex; align-items: center; gap: 0.45rem;
+  font-family: var(--ff-display); font-weight: 800; font-size: 0.96rem;
+  color: var(--text); min-width: 0;
+}}
+.rec-team--away {{ justify-content: flex-end; text-align: right; }}
+.rec-team-name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.score-pill {{
+  font-family: var(--ff-mono); font-weight: 700; font-size: 0.95rem;
+  color: var(--text); background: var(--surface-raised);
+  border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 10px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}}
+.rec-footer {{
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem;
+  font-family: var(--ff-mono); font-size: 0.64rem; color: var(--text-muted);
+}}
+.sha-chip {{
+  font-family: var(--ff-mono); font-size: 0.6rem; color: var(--text-muted);
+  background: var(--surface-raised); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 6px;
+}}
+.side-grid {{
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin: 0.75rem 0 1rem;
+}}
+.side-panel {{
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.15rem;
+}}
+.side-panel-label {{
+  font-family: var(--ff-mono); font-size: 0.64rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.09em;
+  color: var(--text-muted); margin-bottom: 0.65rem;
+}}
+
+/* Bracket flow cards */
+.ko-grid {{
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem; margin: 0.6rem 0 1.35rem;
+}}
+.ko-col-title {{
+  font-family: var(--ff-mono); font-size: 0.66rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-muted); padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border); margin-bottom: 0.55rem;
+  display: flex; justify-content: space-between;
+}}
+.ko-tile {{
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 8px;
+  padding: 0.58rem 0.7rem;
+  margin-bottom: 0.55rem;
+}}
+.ko-tile--ok {{ border-left-color: var(--win); }}
+.ko-tile--miss {{ border-left-color: var(--loss); }}
+.ko-tile--final {{
+  border-color: rgba(232,184,75,0.5);
+  border-left: 3px solid var(--gold);
+  background: linear-gradient(180deg, rgba(232,184,75,0.06), var(--surface));
+}}
+.ko-row {{
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 0.4rem; font-family: var(--ff-body); font-size: 0.8rem;
+  color: var(--text-muted); line-height: 1.55;
+}}
+.ko-row--win {{ color: var(--text); font-weight: 600; }}
+.ko-score {{ font-family: var(--ff-mono); font-variant-numeric: tabular-nums; font-size: 0.78rem; }}
+.ko-meta {{
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 0.35rem; padding-top: 0.3rem;
+  border-top: 1px solid rgba(42,42,49,0.7);
+  font-family: var(--ff-mono); font-size: 0.58rem; color: var(--text-muted);
+}}
+
+@media (max-width: 900px) {{
+  .side-grid {{ grid-template-columns: 1fr; }}
+  .ko-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+}}
+@media (max-width: 520px) {{
+  .ko-grid {{ grid-template-columns: 1fr; }}
+  .rec-teams {{ grid-template-columns: 1fr auto 1fr; gap: 0.4rem; }}
+  .rec-team {{ font-size: 0.84rem; }}
 }}
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */

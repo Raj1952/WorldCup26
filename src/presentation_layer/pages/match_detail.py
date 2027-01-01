@@ -1,260 +1,223 @@
-"""Match Detail page — fixture header, calibrated prob bar, prediction waterfall."""
+"""
+Match Detail — Side-by-Side Pre-Match Forecast vs. Actual Result Post-Mortem.
+
+Defaults to the 2026 FIFA World Cup Final (Spain vs Argentina). Every one of
+the 76 pre-match archived matches includes its real git-committed XGBoost
+factor waterfall alongside the official score, RPS, log-loss, and Brier.
+"""
 
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from src.presentation_layer.theme import DARK
 from src.data_layer.team_aliases import get_flag_code
-from src.presentation_layer.flags import flag_img
+from src.presentation_layer.archive import (
+    OUTCOME_LABELS,
+    format_result_badge,
+    format_score_display,
+    load_archive,
+    short_outcome_label,
+)
 from src.presentation_layer.charts.waterfall import prediction_waterfall
-from src.presentation_layer.pages.today import _tournament_complete
+from src.presentation_layer.flags import flag_img
+from src.presentation_layer.theme import DARK
 
 
-_PREDICTIONS_PATH = Path("predictions.parquet")
-_DB_PATH = Path("data/tempo.db")
-
-_REQUIRED_COLS = frozenset({
-    "match_id", "date", "home_team", "away_team",
-    "p_home", "p_draw", "p_away",
-    "model_version", "created_at",
-})
-
-
-@st.cache_data(ttl=120)
-def _load_predictions() -> pd.DataFrame | None:
-    if not _PREDICTIONS_PATH.exists():
-        return None
-    try:
-        df = pd.read_parquet(_PREDICTIONS_PATH)
-        if not _REQUIRED_COLS.issubset(df.columns):
-            return None
-        df["top_factors"] = df["top_factors"].apply(
-            lambda x: json.loads(x) if isinstance(x, str) else (x if isinstance(x, list) else [])
-        )
-        return df
-    except Exception:
-        return None
-
-
-def _fixture_header_html(row: pd.Series) -> str:
-    """Full-width fixture header card — hero size (48px flags, 1.3rem names)."""
+def _scoreboard_header_html(row: pd.Series) -> str:
     home = str(row["home_team"])
     away = str(row["away_team"])
-    group = str(row.get("group_label", "WC"))
-    date  = str(row["date"])
-    kick  = str(row.get("kickoff_time", ""))
-    kick_str = f" · {kick} UTC" if kick else ""
+    hf = flag_img(get_flag_code(home), width=44, team_name=home)
+    af = flag_img(get_flag_code(away), width=44, team_name=away)
+    stage = str(row["stage"])
+    grp = str(row["group_label"])
+    stage_lbl = f"Group {grp}" if stage == "Group" else stage
+    date_str = str(row["date"])
+    venue = str(row.get("venue", "") or "")
+    venue_txt = f" · {venue}" if venue else ""
+    score_txt = format_score_display(row)
+    badge_lbl, badge_cls = format_result_badge(row)
 
-    hf = flag_img(get_flag_code(home), width=48, team_name=home)
-    af = flag_img(get_flag_code(away), width=48, team_name=away)
-
-    stage_lbl = f"GRP {group}" if len(str(group)) == 1 else str(group)
     return f"""
-<div class="match-card hero-card">
-  <div class="match-card-rail"></div>
-  <div class="match-card-body">
-    <div class="match-chip">WC26 · {stage_lbl} · {date}{kick_str}</div>
-    <div class="match-teams">
-      <div class="team-block">
-        <span class="team-flag">{hf}</span>
-        <span class="team-name hero-team-name">{home}</span>
+<div class="archive-hero" style="margin-bottom:1rem;">
+  <div class="archive-hero-rail"></div>
+  <div class="archive-eyebrow">
+    <span>WC26 · {stage_lbl} · {date_str}{venue_txt}</span>
+    <span class="verdict-badge {badge_cls}">{badge_lbl}</span>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:0.9rem;margin:0.4rem 0 0.2rem;">
+    <div style="display:flex;align-items:center;gap:0.65rem;min-width:0;">
+      <span>{hf}</span>
+      <span style="font-family:var(--ff-display);font-weight:900;font-size:clamp(1.1rem,2.3vw,1.65rem);color:var(--text);">{home}</span>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-family:var(--ff-mono);font-weight:700;font-size:clamp(1.3rem,2.8vw,2rem);color:var(--gold);line-height:1;font-variant-numeric:tabular-nums;">
+        {int(row['home_score'])} – {int(row['away_score'])}
       </div>
-      <span class="match-vs">VS</span>
-      <div class="team-block away">
-        <span class="team-flag">{af}</span>
-        <span class="team-name hero-team-name">{away}</span>
+      <div style="font-family:var(--ff-mono);font-size:0.65rem;color:var(--text-muted);margin-top:4px;text-transform:uppercase;letter-spacing:0.06em;">
+        {score_txt if '(' in score_txt else 'Full Time (90m)'}
       </div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.65rem;min-width:0;text-align:right;">
+      <span style="font-family:var(--ff-display);font-weight:900;font-size:clamp(1.1rem,2.3vw,1.65rem);color:var(--text);">{away}</span>
+      <span>{af}</span>
     </div>
   </div>
 </div>"""
 
 
-def _prob_bar_html(p_h: float, p_d: float, p_a: float,
-                   home: str, away: str) -> str:
-    """Full-width calibrated probability bar — hero height (36px)."""
-    w_h = f"{p_h * 100:.1f}%"
-    w_d = f"{p_d * 100:.1f}%"
-    w_a = f"{p_a * 100:.1f}%"
-    pct_h = f"{p_h:.0%}"
-    pct_d = f"{p_d:.0%}"
-    pct_a = f"{p_a:.0%}"
+def _side_by_side_html(row: pd.Series) -> str:
+    home = str(row["home_team"])
+    away = str(row["away_team"])
+    ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
+    pred_lbl = short_outcome_label(str(row["pred_call"]), home, away)
+    act_code = str(row["outcome_90m"])
+    act_lbl = OUTCOME_LABELS.get(act_code, "—")
+    adv = str(row.get("advancing_team", "") or "")
+    is_ko = bool(row["is_knockout"])
+    note = str(row.get("result_note", "") or "")
+    rps = float(row["rps"])
+    ll = float(row["log_loss"])
+    brier = float(row["brier"])
+    p_act = float(row["p_actual"])
+    sha = str(row.get("commit_sha", ""))
+    cdate = str(row.get("commit_date", ""))[:16].replace("T", " ")
 
-    # Determine favored team/outcome
-    best = max(p_h, p_d, p_a)
-    if best == p_h:
-        fav_label = home
-        fav_flag  = flag_img(get_flag_code(home), width=18, team_name=home)
-        fav_pct   = pct_h
-    elif best == p_d:
-        fav_label = "Draw"
-        fav_flag  = ""
-        fav_pct   = pct_d
-    else:
-        fav_label = away
-        fav_flag  = flag_img(get_flag_code(away), width=18, team_name=away)
-        fav_pct   = pct_a
-
-    fav_inner = f"{fav_flag} {fav_label}" if fav_flag else fav_label
+    ko_row = ""
+    if is_ko and adv:
+        fav = str(row.get("ko_fav_team", ""))
+        ko_ok = bool(row.get("is_ko_adv_correct"))
+        ko_color = "var(--win)" if ko_ok else "var(--loss)"
+        ko_icon = "✓" if ko_ok else "✗"
+        ko_row = (
+            f'<div style="margin-top:0.6rem;padding-top:0.55rem;border-top:1px solid var(--border);'
+            f'font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);">'
+            f'Advancing team: <strong style="color:var(--text);">{adv}</strong> '
+            f'({note if note else "90 min"}) · Pre-match fav: {fav} '
+            f'<strong style="color:{ko_color};">{ko_icon}</strong></div>'
+        )
 
     return f"""
-<div style="margin-bottom:0.85rem;">
-  <div class="prob-bar-track" style="height:36px;"
-       role="img" aria-label="{home} {pct_h} · Draw {pct_d} · {away} {pct_a}">
-    <div class="prob-seg seg-home" style="width:{w_h};">{pct_h}</div>
-    <div class="prob-seg seg-draw" style="width:{w_d};">{pct_d}</div>
-    <div class="prob-seg seg-away" style="width:{w_a};">{pct_a}</div>
+<div class="side-grid">
+  <div class="side-panel">
+    <div class="side-panel-label">Pre-Match Forecast · What Tempo Predicted</div>
+    <div class="prob-bar-track" style="height:34px;margin-bottom:0.5rem;"
+         role="img" aria-label="{home} {ph:.0%}, Draw {pd_:.0%}, {away} {pa:.0%}">
+      <div class="prob-seg seg-home" style="flex:{ph:.4f};">{ph:.0%}</div>
+      <div class="prob-seg seg-draw" style="flex:{pd_:.4f};">{pd_:.0%}</div>
+      <div class="prob-seg seg-away" style="flex:{pa:.4f};">{pa:.0%}</div>
+    </div>
+    <div class="prob-bar-labels" style="margin-bottom:0.7rem;">
+      <span class="prob-label">{home} win</span>
+      <span class="prob-label">Draw</span>
+      <span class="prob-label">{away} win</span>
+    </div>
+    <div style="font-family:var(--ff-mono);font-size:0.75rem;color:var(--text-muted);">
+      Top call: <strong style="color:var(--gold);">{pred_lbl}</strong> ({float(row['pred_conf']):.1%})
+    </div>
+    <div style="font-family:var(--ff-mono);font-size:0.64rem;color:var(--text-muted);margin-top:0.45rem;">
+      Locked before kickoff · <span class="sha-chip">git:{sha}</span> · {cdate} UTC
+    </div>
   </div>
-  <div class="prob-bar-labels">
-    <span class="prob-label">Home win</span>
-    <span class="prob-label">Draw</span>
-    <span class="prob-label">Away win</span>
+  <div class="side-panel">
+    <div class="side-panel-label">Official Result · What Actually Happened</div>
+    <div class="kpi-strip" style="grid-template-columns:repeat(3,1fr);gap:0.5rem;">
+      <div class="kpi-tile" style="padding:0.6rem 0.7rem;">
+        <div class="kpi-label">Match RPS</div>
+        <div class="kpi-value {'kpi-value--win' if rps < 0.222 else ''}" style="font-size:1.22rem;">{rps:.4f}</div>
+        <div class="kpi-sub">vs 0.222 uniform</div>
+      </div>
+      <div class="kpi-tile" style="padding:0.6rem 0.7rem;">
+        <div class="kpi-label">P(Actual)</div>
+        <div class="kpi-value" style="font-size:1.22rem;color:var(--text);">{p_act:.1%}</div>
+        <div class="kpi-sub">{act_lbl}</div>
+      </div>
+      <div class="kpi-tile" style="padding:0.6rem 0.7rem;">
+        <div class="kpi-label">Log-Loss</div>
+        <div class="kpi-value" style="font-size:1.22rem;color:var(--text);">{ll:.3f}</div>
+        <div class="kpi-sub">Brier {brier:.3f}</div>
+      </div>
+    </div>
+    {ko_row}
   </div>
-</div>
-<div class="favored-chip">
-  <span class="favored-dot"></span>
-  Favored: {fav_inner} {fav_pct}
 </div>"""
-
-
-def _factor_chips_html(factors: list[dict]) -> str:
-    if not factors:
-        return ""
-    chips = ""
-    for f in factors[:5]:
-        cls = "fpos" if f.get("direction", "+") == "+" else "fneg"
-        arrow = "↑" if f.get("direction", "+") == "+" else "↓"
-        chips += f'<span class="factor-chip {cls}">{arrow} {f["label"]}</span>'
-    return f'<div class="factors-row" style="margin-top:0.6rem;">{chips}</div>'
 
 
 def render(theme=DARK) -> None:
     st.markdown(
         '<div class="page-header">'
-        "<h1>Match Detail</h1>"
-        '<p class="subtitle">Fixture breakdown, calibrated probabilities, and prediction drivers</p>'
-        "</div>",
+        '<h1>Match Detail — Post-Mortem</h1>'
+        '<p class="subtitle">'
+        'Side-by-side comparison of Tempo’s pre-match forecast, XGBoost drivers, and the official result'
+        '</p>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
-    df = _load_predictions()
-
-    if df is None:
-        if _PREDICTIONS_PATH.exists():
-            st.markdown(
-                '<div class="no-data"><h3>Predictions file is missing or corrupted</h3>'
-                "<p>Last refresh may have failed — re-run "
-                "<code>python pipelines/refresh.py</code>.</p></div>",
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                '<div class="no-data"><h3>No predictions available</h3>'
-                "<p>Run <code>python pipelines/refresh.py</code> first.</p></div>",
-                unsafe_allow_html=True,
-            )
+    archive = load_archive()
+    if archive.empty:
+        st.info("Archive not available yet. Run `python scripts/build_wc2026_archive.py`.")
         return
 
-    # ── Match selector ────────────────────────────────────────────────────────
-    # Filter to matches with concrete predictions (non-NaN probabilities)
-    known = df[df["p_home"].notna()].copy()
-    known = known.sort_values(["date", "kickoff_time"]).reset_index(drop=True)
+    ordered = archive.sort_values(
+        ["has_prematch_pred", "stage_order", "date", "kickoff_time"],
+        ascending=[False, False, False, False],
+    ).reset_index(drop=True)
 
-    options = [
-        f"{row['home_team']} vs {row['away_team']}  ·  {row['date']}"
-        for _, row in known.iterrows()
+    labels = [
+        (
+            f"{r['stage']} · {r['home_team']} {int(r['home_score'])}–{int(r['away_score'])} {r['away_team']} "
+            f"({r['date']}){' · pre-launch' if not r['has_prematch_pred'] else ''}"
+        )
+        for _, r in ordered.iterrows()
     ]
-    if not options:
-        if _tournament_complete(db_path=str(_DB_PATH)):
-            st.markdown(
-                '<div class="no-data">'
-                '<h3>The 2026 World Cup is complete</h3>'
-                '<p>No upcoming fixtures remain. See <strong>Bracket</strong> for '
-                'the final result and <strong>Model Report</strong> for evaluation metrics.</p>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.info("No matches with concrete predictions available. R32 fixtures are being confirmed — check back after the next daily refresh.")
-        return
-    sel = st.selectbox("Choose a match", options, label_visibility="collapsed")
-    sel_idx = options.index(sel) if sel in options else 0
-    row = known.iloc[sel_idx]
+    sel = st.selectbox("Choose a match (all 104 official WC2026 fixtures)", labels, index=0, key="md_match_sel")
+    row = ordered.iloc[labels.index(sel)]
 
-    home  = str(row["home_team"])
-    away  = str(row["away_team"])
-    p_h   = float(row["p_home"])
-    p_d   = float(row["p_draw"])
-    p_a   = float(row["p_away"])
-    facts = row.get("top_factors", [])
+    st.markdown(_scoreboard_header_html(row), unsafe_allow_html=True)
 
-    # ── Fixture header card ───────────────────────────────────────────────────
-    st.markdown(_fixture_header_html(row), unsafe_allow_html=True)
-
-    # ── Calibrated probability bar ────────────────────────────────────────────
-    st.markdown(
-        '<div class="sec-heading">Calibrated outcome probabilities</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(_prob_bar_html(p_h, p_d, p_a, home, away), unsafe_allow_html=True)
-
-    # ── Factor chips ──────────────────────────────────────────────────────────
-    if facts:
-        st.markdown(_factor_chips_html(facts), unsafe_allow_html=True)
-
-    st.markdown("<div style='height:1.25rem;'></div>", unsafe_allow_html=True)
-
-    # ── Waterfall ─────────────────────────────────────────────────────────────
-    st.markdown(
-        '<div class="sec-heading">Prediction waterfall — base rate → calibrated output</div>',
-        unsafe_allow_html=True,
-    )
-    if facts:
-        fig = prediction_waterfall(row)
-        st.plotly_chart(fig, width="stretch",
-                        key=f"wf_{row.get('match_id', sel_idx)}")
-    else:
+    if not bool(row["has_prematch_pred"]):
         st.markdown(
-            '<div class="no-data" style="padding:2rem;">'
-            "<h3>Factor data not available</h3>"
-            "<p>Re-run <code>python pipelines/refresh.py</code> to generate prediction drivers.</p>"
-            "</div>",
+            '<div class="no-data" style="padding:2.2rem;">'
+            '<h3>Played before Tempo launched (June 19, 2026)</h3>'
+            '<p>Official score is archived above, with no backfilled prediction so our '
+            'post-tournament evaluation stays strictly out-of-sample.</p>'
+            '</div>',
             unsafe_allow_html=True,
         )
+        return
 
-    # ── Prediction metadata ───────────────────────────────────────────────────
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown('<div class="sec-heading">Prediction metadata</div>', unsafe_allow_html=True)
-    meta_cols = st.columns(3)
-    with meta_cols[0]:
-        ver = str(row.get("model_version", "—"))[:20]
-        st.metric("Model version", ver)
-    with meta_cols[1]:
-        best_p = max(p_h, p_d, p_a)
-        st.metric("Confidence", f"{best_p:.1%}")
-    with meta_cols[2]:
-        created = str(row.get("created_at", "—"))[:19]
-        st.metric("Generated", created)
+    st.markdown(_side_by_side_html(row), unsafe_allow_html=True)
 
+    # ── Factor waterfall ──────────────────────────────────────────────────────
+    factors = row.get("top_factors", [])
     st.markdown(
-        '<p style="font-size:0.78rem;color:var(--text-muted);margin:0.4rem 0 0;">'
-        "Confidence reflects how decisive the model’s prediction is — "
-        "100% means all probability on one outcome, "
-        "33% means all three are equally likely.</p>",
+        '<div class="sec-heading">Why Tempo leaned that way — Pre-match XGBoost waterfall</div>',
         unsafe_allow_html=True,
     )
-
-    # ── Data stamp ────────────────────────────────────────────────────────────
-    try:
-        ts = pd.to_datetime(row.get("created_at", "")).strftime("%Y-%m-%d %H:%M UTC")
-    except Exception:
-        ts = str(row.get("created_at", "—"))[:19]
     st.markdown(
-        f'<p class="data-stamp" style="margin-top:1.25rem;">'
-        f"Data as of <code>{ts}</code> · Updates daily via batch</p>",
+        '<p style="font-size:0.78rem;color:var(--text-muted);margin:-0.4rem 0 0.7rem;">'
+        'Directional drivers from native XGBoost <code>pred_contribs</code>, scaled from the '
+        'uniform base rate (33.3%) to the calibrated home-win probability logged before kick-off.</p>',
+        unsafe_allow_html=True,
+    )
+    if factors:
+        fig = prediction_waterfall(row)
+        st.plotly_chart(fig, width="stretch", key=f"wf_arc_{row['match_id']}")
+    else:
+        st.info("No archived factor drivers for this match.")
+
+    # ── Metadata strip ────────────────────────────────────────────────────────
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        st.metric("Model version", str(row.get("model_version", "—"))[:20])
+    with m2:
+        st.metric("Pre-match confidence", f"{float(row['pred_conf']):.1%}")
+    with m3:
+        st.metric("Archived commit", f"git:{row.get('commit_sha', '—')}")
+
+    st.markdown(
+        '<p class="data-stamp" style="margin-top:1.25rem;">'
+        'Verified against Git commit history · Strictly pre-match (commit date ≤ match date)</p>',
         unsafe_allow_html=True,
     )

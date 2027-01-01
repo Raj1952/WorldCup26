@@ -1,10 +1,12 @@
 """
-Share Card — Fixed-size LinkedIn export image.
+Share Card — LinkedIn-ready 1200×630 PNG export (HTML preview + Pillow bitmap).
 
-HTML: 600px wide preview card for in-browser display.
-PNG:  1200×630px bitmap (Pillow) — 2× the HTML preview width, crisp on Retina.
-
-§CLAUDE.md C6 checkpoint satisfied by explicit user request to build this.
+Supports two portfolio-grade exports:
+  1. Tournament Report Card — verified proof-of-record summary across all 76
+     git-committed pre-match WC2026 predictions (headline accuracy, RPS vs
+     baselines, KO advancing rate, stage bars, and champion called badge).
+  2. Individual Match Proof Card — side-by-side pre-match forecast vs official
+     result with HIT/MISS badge, match RPS, and git commit hash.
 """
 
 from __future__ import annotations
@@ -14,24 +16,23 @@ import io
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
-from src.data_layer.team_aliases import get_flag_code
-from src.presentation_layer.flags import flag_img
+from src.presentation_layer.archive import format_score_display, short_outcome_label
 
-# ── Design tokens (hardcoded — card must self-render without Streamlit CSS) ───
-_BG        = "#111114"
+# ── Design tokens ─────────────────────────────────────────────────────────────
+_BG = "#111114"
+_SURFACE = "#141417"
 _SURFACE_R = "#1C1C21"
-_BORDER    = "#2A2A31"
-_TEXT      = "#F4F1EA"
-_MUTED     = "#A7A39B"
-_GOLD      = "#E8B84B"
-_WIN       = "#4CA882"
-_DRAW      = "#6B8ABF"
-_LOSS      = "#C9645C"
-_WIN_TEXT  = "#052318"
+_BORDER = "#2A2A31"
+_TEXT = "#F4F1EA"
+_MUTED = "#A7A39B"
+_GOLD = "#E8B84B"
+_WIN = "#4CA882"
+_DRAW = "#6B8ABF"
+_LOSS = "#C9645C"
+_WIN_TEXT = "#052318"
 _DRAW_TEXT = "#081526"
 _LOSS_TEXT = "#250907"
 
-# PNG size — 2× the 600px HTML card width
 _PNG_W, _PNG_H = 1200, 630
 
 
@@ -60,380 +61,291 @@ _REG = [
     "/System/Library/Fonts/Helvetica.ttc",
 ]
 _MONO = [
+    "C:/Windows/Fonts/consolab.ttf",
     "C:/Windows/Fonts/cour.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-    "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
 ]
 
 
-# ── HTML card ─────────────────────────────────────────────────────────────────
-
 def share_card_css() -> str:
-    """Scoped CSS for .sc-* classes — inject once per page."""
     return """<style>
+.sc-wrap { width: 640px; max-width: 100%; overflow-x: auto; }
 .sc-card {
-  width: 600px; max-width: 100%;
-  background: #111114;
-  border: 1px solid #2A2A31;
-  border-radius: 12px;
-  overflow: hidden;
-  font-family: 'Inter', sans-serif;
+  width: 640px; background: #111114; border: 1px solid #2A2A31;
+  border-radius: 14px; overflow: hidden; font-family: 'Inter', sans-serif;
   box-sizing: border-box;
 }
 .sc-rail {
   height: 4px;
   background: linear-gradient(90deg, #4CA882 0% 33.3%, #6B8ABF 33.3% 66.6%, #C9645C 66.6% 100%);
 }
-.sc-body { padding: 1.1rem 1.25rem 0.9rem; }
-.sc-header {
-  display: flex; justify-content: space-between; align-items: flex-start;
-  gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.9rem;
-}
-.sc-brand-name {
-  font-family: 'Archivo', sans-serif; font-weight: 900; font-size: 1.05rem;
-  color: #E8B84B; letter-spacing: -0.02em; margin-right: 0.35rem;
-}
-.sc-brand-sub {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.6rem;
-  text-transform: uppercase; letter-spacing: 0.1em; color: #A7A39B;
-}
+.sc-body { padding: 1.25rem 1.4rem 1.05rem; }
+.sc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; }
+.sc-brand { font-family: 'Archivo', sans-serif; font-weight: 900; font-size: 1.15rem; color: #E8B84B; letter-spacing: -0.02em; }
+.sc-sub { font-family: 'JetBrains Mono', monospace; font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.08em; color: #A7A39B; margin-left: 0.45rem; }
 .sc-chip {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.6rem;
-  text-transform: uppercase; letter-spacing: 0.06em; color: #A7A39B;
-  background: #1C1C21; border: 1px solid #2A2A31; border-radius: 6px;
-  padding: 3px 8px; white-space: nowrap;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; text-transform: uppercase;
+  letter-spacing: 0.06em; color: #E8B84B; background: rgba(232,184,75,0.1);
+  border: 1px solid rgba(232,184,75,0.35); border-radius: 6px; padding: 3px 9px;
 }
-.sc-teams {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 0.5rem; margin-bottom: 0.85rem;
+.sc-headline {
+  font-family: 'Archivo', sans-serif; font-weight: 900; font-size: 1.45rem;
+  color: #F4F1EA; letter-spacing: -0.025em; margin: 0 0 0.25rem;
 }
-.sc-team { display: flex; flex-direction: column; gap: 0.2rem; flex: 1; min-width: 0; }
-.sc-team--away { align-items: flex-end; }
-.sc-team-name {
-  font-family: 'Archivo', sans-serif; font-weight: 800; font-size: 1.1rem;
-  color: #F4F1EA; letter-spacing: -0.01em; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
+.sc-lead { font-size: 0.78rem; color: #A7A39B; margin: 0 0 1rem; }
+.sc-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; margin-bottom: 0.95rem; }
+.sc-kpi {
+  background: #1C1C21; border: 1px solid #2A2A31; border-radius: 10px; padding: 0.75rem 0.85rem;
 }
-.sc-team-pct {
-  font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 1.55rem;
-  font-variant-numeric: tabular-nums;
+.sc-kpi-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.56rem; text-transform: uppercase; letter-spacing: 0.07em; color: #A7A39B; }
+.sc-kpi-val { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 1.5rem; color: #E8B84B; line-height: 1.15; margin-top: 3px; }
+.sc-kpi-val--win { color: #4CA882; }
+.sc-kpi-sub { font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: #A7A39B; margin-top: 2px; }
+.sc-stages { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.45rem; margin-bottom: 0.9rem; }
+.sc-stage {
+  background: #141417; border: 1px solid #2A2A31; border-radius: 7px; padding: 0.42rem 0.35rem; text-align: center;
 }
-.sc-team-pct--win  { color: #4CA882; }
-.sc-team-pct--loss { color: #C9645C; }
-.sc-center {
-  display: flex; flex-direction: column; align-items: center;
-  gap: 0.2rem; padding: 0 0.4rem; flex-shrink: 0;
-}
-.sc-vs {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.68rem;
-  color: #2A2A31; background: #1C1C21; border: 1px solid #2A2A31;
-  border-radius: 4px; padding: 2px 5px;
-}
-.sc-draw-pct {
-  font-family: 'JetBrains Mono', monospace; font-weight: 700;
-  font-size: 1.1rem; color: #6B8ABF; font-variant-numeric: tabular-nums;
-}
-.sc-draw-lbl {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.56rem;
-  text-transform: uppercase; color: #A7A39B;
-}
-.sc-bar {
-  display: flex; height: 30px; gap: 2px;
-  border-radius: 8px; overflow: hidden; margin-bottom: 0.3rem;
-}
-.sc-seg {
-  display: flex; align-items: center; justify-content: center;
-  font-family: 'JetBrains Mono', monospace; font-size: 0.68rem;
-  font-weight: 700; font-variant-numeric: tabular-nums;
-  min-width: 0; overflow: hidden;
-}
-.sc-seg--win  { background: #4CA882; color: #052318; }
-.sc-seg--draw { background: #6B8ABF; color: #081526; }
-.sc-seg--loss { background: #C9645C; color: #250907; }
-.sc-bar-labels {
-  display: flex; justify-content: space-between;
-  font-family: 'JetBrains Mono', monospace; font-size: 0.58rem;
-  color: #A7A39B; margin-bottom: 0.7rem;
-}
-.sc-favored {
-  display: inline-flex; align-items: center; gap: 0.4rem;
-  font-family: 'Inter', sans-serif; font-size: 0.77rem; color: #F4F1EA;
-  background: rgba(232,184,75,0.06); border: 1px solid rgba(232,184,75,0.2);
-  border-radius: 20px; padding: 4px 11px; margin-bottom: 0.8rem;
-}
-.sc-favored-dot {
-  width: 6px; height: 6px; border-radius: 50%; background: #E8B84B;
-  box-shadow: 0 0 5px rgba(232,184,75,0.6); flex-shrink: 0;
-}
-.sc-footer {
-  display: flex; justify-content: space-between; align-items: center;
-  border-top: 1px solid #2A2A31; padding-top: 0.55rem;
-  gap: 0.5rem; flex-wrap: wrap;
-}
-.sc-footer-meta, .sc-footer-model {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: #A7A39B;
-}
-.sc-ts {
-  font-family: 'JetBrains Mono', monospace; font-size: 0.58rem;
-  background: #1C1C21; color: #E8B84B;
-  border: 1px solid #2A2A31; border-radius: 3px; padding: 1px 4px;
+.sc-stage-k { font-family: 'JetBrains Mono', monospace; font-size: 0.56rem; color: #A7A39B; text-transform: uppercase; }
+.sc-stage-v { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700; color: #F4F1EA; margin-top: 2px; }
+.sc-foot {
+  display: flex; justify-content: space-between; align-items: center; padding-top: 0.65rem;
+  border-top: 1px solid #2A2A31; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: #A7A39B;
 }
 </style>"""
 
 
-def share_html(row: pd.Series) -> str:
-    home  = str(row["home_team"])
-    away  = str(row["away_team"])
-    p_h   = float(row["p_home"])
-    p_d   = float(row["p_draw"])
-    p_a   = float(row["p_away"])
-    date  = str(row.get("date", ""))
-    group = str(row.get("group_label", "WC"))
-    kick  = str(row.get("kickoff_time", ""))
-    kick_s = f" · {kick} UTC" if kick else ""
-    mv    = str(row.get("model_version", ""))[:20]
-    ts    = str(row.get("created_at", ""))[:16].replace("T", " ")
+def _stage_tiles_data(sdf: pd.DataFrame) -> list[tuple[str, str]]:
+    lookup = {str(r["stage"]): r for _, r in sdf.iterrows()}
+    tiles = []
+    for stg in ["Group", "R32", "R16", "QF", "SF", "Final"]:
+        r = lookup.get(stg)
+        if r is None:
+            continue
+        if stg == "Group":
+            tiles.append(("GRP", f"{int(r['correct_90m'])}/{int(r['n'])}"))
+        else:
+            tiles.append((stg.upper(), f"{int(r['ko_correct'])}/{int(r['ko_n'])}"))
+    return tiles
 
-    hf = flag_img(get_flag_code(home), width=40, team_name=home)
-    af = flag_img(get_flag_code(away), width=40, team_name=away)
 
-    best = max(p_h, p_d, p_a)
-    if best == p_h:
-        fav_flag = flag_img(get_flag_code(home), width=14, team_name=home)
-        fav_txt  = f"{fav_flag} {home} {p_h:.0%}"
-    elif best == p_d:
-        fav_txt  = f"Draw {p_d:.0%}"
-    else:
-        fav_flag = flag_img(get_flag_code(away), width=14, team_name=away)
-        fav_txt  = f"{fav_flag} {away} {p_a:.0%}"
-
-    wh = f"{p_h*100:.2f}%"
-    wd = f"{p_d*100:.2f}%"
-    wa = f"{p_a*100:.2f}%"
-    sl = lambda p: f"{p:.0%}" if p >= 0.09 else ""
-
-    return f"""<div class="sc-card">
+def report_card_html(summary: dict, sdf: pd.DataFrame) -> str:
+    tiles = _stage_tiles_data(sdf)
+    tiles_html = "".join(
+        f'<div class="sc-stage"><div class="sc-stage-k">{k}</div>'
+        f'<div class="sc-stage-v" style="color:{"#4CA882" if "/" in v and v.split("/")[0]==v.split("/")[1] else "#F4F1EA"};">{v}</div></div>'
+        for k, v in tiles
+    )
+    return f"""
+<div class="sc-wrap"><div class="sc-card">
   <div class="sc-rail"></div>
   <div class="sc-body">
-    <div class="sc-header">
-      <div>
-        <span class="sc-brand-name">Tempo</span>
-        <span class="sc-brand-sub">WC26 · AI Predictor</span>
+    <div class="sc-top">
+      <div><span class="sc-brand">Tempo</span><span class="sc-sub">WC26 · Verified AI Track Record</span></div>
+      <span class="sc-chip">Champion Called: {summary['champion']}</span>
+    </div>
+    <div class="sc-headline">2026 World Cup — Final Report Card</div>
+    <p class="sc-lead">76 strictly pre-match forecasts locked in Git before kick-off · Zero leakage · Jun 19–Jul 19, 2026</p>
+    <div class="sc-kpis">
+      <div class="sc-kpi">
+        <div class="sc-kpi-lbl">1X2 Accuracy (90m)</div>
+        <div class="sc-kpi-val">{summary['correct_90m']}/{summary['archived_n']}</div>
+        <div class="sc-kpi-sub">{summary['acc_90m']:.1%} exact calls</div>
       </div>
-      <span class="sc-chip">WC26 · GRP {group} · {date}{kick_s}</span>
-    </div>
-    <div class="sc-teams">
-      <div class="sc-team">
-        {hf}
-        <span class="sc-team-name">{home}</span>
-        <span class="sc-team-pct sc-team-pct--win">{p_h:.0%}</span>
+      <div class="sc-kpi">
+        <div class="sc-kpi-lbl">KO Qualifiers</div>
+        <div class="sc-kpi-val">{summary['ko_correct']}/{summary['ko_n']}</div>
+        <div class="sc-kpi-sub">{summary['ko_acc']:.1%} incl. ET &amp; pens</div>
       </div>
-      <div class="sc-center">
-        <span class="sc-vs">VS</span>
-        <span class="sc-draw-pct">{p_d:.0%}</span>
-        <span class="sc-draw-lbl">Draw</span>
-      </div>
-      <div class="sc-team sc-team--away">
-        {af}
-        <span class="sc-team-name">{away}</span>
-        <span class="sc-team-pct sc-team-pct--loss">{p_a:.0%}</span>
+      <div class="sc-kpi">
+        <div class="sc-kpi-lbl">Pre-Match RPS</div>
+        <div class="sc-kpi-val sc-kpi-val--win">{summary['mean_rps']:.4f}</div>
+        <div class="sc-kpi-sub">Beats uniform {summary['rps_uniform']:.3f}</div>
       </div>
     </div>
-    <div class="sc-bar" role="img"
-         aria-label="{home} {p_h:.0%} · Draw {p_d:.0%} · {away} {p_a:.0%}">
-      <div class="sc-seg sc-seg--win"  style="width:{wh};">{sl(p_h)}</div>
-      <div class="sc-seg sc-seg--draw" style="width:{wd};">{sl(p_d)}</div>
-      <div class="sc-seg sc-seg--loss" style="width:{wa};">{sl(p_a)}</div>
-    </div>
-    <div class="sc-bar-labels">
-      <span>Home win</span><span>Draw</span><span>Away win</span>
-    </div>
-    <div class="sc-favored">
-      <span class="sc-favored-dot"></span>Favored: {fav_txt}
-    </div>
-    <div class="sc-footer">
-      <span class="sc-footer-meta">Data as of <code class="sc-ts">{ts}</code> · Updates daily via batch</span>
-      <span class="sc-footer-model">Tempo · Model <code class="sc-ts">{mv[:15]}</code></span>
+    <div class="sc-stages">{tiles_html}</div>
+    <div class="sc-foot">
+      <span>Final: Spain 1–0 Argentina (AET) · Pre-match 39% vs 36%</span>
+      <span>github.com/Raj1952/WorldCup26</span>
     </div>
   </div>
-</div>"""
+</div></div>"""
 
 
-# ── PNG card (Pillow, 1200×630) ───────────────────────────────────────────────
+def report_card_png(summary: dict, sdf: pd.DataFrame) -> bytes:
+    """Render 1200×630 LinkedIn-ready Tournament Report Card PNG via Pillow."""
+    img = Image.new("RGB", (_PNG_W, _PNG_H), _rgb(_BG))
+    draw = ImageDraw.Draw(img)
 
-def share_png(row: pd.Series) -> bytes:
-    """
-    1200×630 PNG — 2× the 600px HTML card, crisp on Retina / LinkedIn feed.
-    No dashboard chrome. Pure prediction card.
-    """
-    W, H = _PNG_W, _PNG_H
-    BX   = 44          # horizontal body margin
+    # Outer card & tri-color rail
+    draw.rounded_rectangle([24, 24, _PNG_W - 24, _PNG_H - 24], radius=22, fill=_rgb(_SURFACE), outline=_rgb(_BORDER), width=2)
+    rail_w = (_PNG_W - 48) // 3
+    draw.rectangle([24, 24, 24 + rail_w, 34], fill=_rgb(_WIN))
+    draw.rectangle([24 + rail_w, 24, 24 + 2 * rail_w, 34], fill=_rgb(_DRAW))
+    draw.rectangle([24 + 2 * rail_w, 24, _PNG_W - 24, 34], fill=_rgb(_LOSS))
 
-    home  = str(row["home_team"])
-    away  = str(row["away_team"])
-    p_h   = float(row["p_home"])
-    p_d   = float(row["p_draw"])
-    p_a   = float(row["p_away"])
-    date  = str(row.get("date", ""))
-    group = str(row.get("group_label", "WC"))
-    mv    = str(row.get("model_version", ""))
-    ts    = str(row.get("created_at", ""))[:16].replace("T", " ")
+    f_brand = _font(_BOLD, 34)
+    f_sub = _font(_MONO, 16)
+    f_title = _font(_BOLD, 42)
+    f_lead = _font(_REG, 20)
+    f_kpi_lbl = _font(_MONO, 16)
+    f_kpi_val = _font(_MONO, 48)
+    f_kpi_sub = _font(_MONO, 17)
+    f_stg_k = _font(_MONO, 15)
+    f_stg_v = _font(_MONO, 24)
+    f_foot = _font(_MONO, 16)
 
-    f_brand = _font(_BOLD, 38)
-    f_sub   = _font(_MONO, 18)
-    f_chip  = _font(_MONO, 20)
-    f_abbr  = _font(_BOLD, 52)
-    f_team  = _font(_BOLD, 46)
-    f_pct   = _font(_BOLD, 58)
-    f_dpct  = _font(_BOLD, 38)
-    f_vs    = _font(_BOLD, 22)
-    f_bar   = _font(_BOLD, 20)
-    f_lbl   = _font(_REG,  20)
-    f_fav   = _font(_REG,  21)
-    f_foot  = _font(_MONO, 17)
+    # Header
+    draw.text((64, 62), "Tempo", font=f_brand, fill=_rgb(_GOLD))
+    draw.text((196, 74), "WC26 · VERIFIED AI TRACK RECORD", font=f_sub, fill=_rgb(_MUTED))
+    chip_txt = f"CHAMPION CALLED: {summary['champion'].upper()}"
+    draw.rounded_rectangle([_PNG_W - 370, 62, _PNG_W - 64, 102], radius=10, fill=(42, 36, 20), outline=_rgb(_GOLD), width=2)
+    draw.text((_PNG_W - 348, 72), chip_txt, font=f_sub, fill=_rgb(_GOLD))
 
-    img  = Image.new("RGB", (W, H), _rgb(_BG))
-    d    = ImageDraw.Draw(img)
+    # Title
+    draw.text((64, 126), "2026 World Cup — Final Report Card", font=f_title, fill=_rgb(_TEXT))
+    draw.text((64, 182), "76 strictly pre-match forecasts locked in Git before kick-off  ·  Zero leakage  ·  Jun 19–Jul 19, 2026", font=f_lead, fill=_rgb(_MUTED))
 
-    # Tri-color rail
-    W3 = W // 3
-    d.rectangle([0, 0, W3,    5], fill=_rgb(_WIN))
-    d.rectangle([W3, 0, W3*2, 5], fill=_rgb(_DRAW))
-    d.rectangle([W3*2, 0, W,  5], fill=_rgb(_LOSS))
+    # 3 KPI tiles
+    kpis = [
+        ("1X2 ACCURACY (90M)", f"{summary['correct_90m']}/{summary['archived_n']}", f"{summary['acc_90m']:.1%} exact calls", _GOLD),
+        ("KO QUALIFIERS", f"{summary['ko_correct']}/{summary['ko_n']}", f"{summary['ko_acc']:.1%} incl. ET & pens", _GOLD),
+        ("PRE-MATCH RPS", f"{summary['mean_rps']:.4f}", f"Beats uniform {summary['rps_uniform']:.3f}", _WIN),
+    ]
+    tx, ty, tw, th, gap = 64, 232, 338, 164, 29
+    for i, (lbl, val, sub, color) in enumerate(kpis):
+        x0 = tx + i * (tw + gap)
+        draw.rounded_rectangle([x0, ty, x0 + tw, ty + th], radius=14, fill=_rgb(_SURFACE_R), outline=_rgb(_BORDER), width=2)
+        draw.text((x0 + 26, ty + 22), lbl, font=f_kpi_lbl, fill=_rgb(_MUTED))
+        draw.text((x0 + 26, ty + 54), val, font=f_kpi_val, fill=_rgb(color))
+        draw.text((x0 + 26, ty + 122), sub, font=f_kpi_sub, fill=_rgb(_MUTED))
 
-    # Gold left accent
-    d.rectangle([0, 5, 3, H], fill=_rgb(_GOLD))
+    # Stage tiles row
+    tiles = _stage_tiles_data(sdf)
+    sx, sy, sw, sh, sgap = 64, 424, 164, 88, 17
+    for i, (k, v) in enumerate(tiles):
+        x0 = sx + i * (sw + sgap)
+        perfect = "/" in v and v.split("/")[0] == v.split("/")[1]
+        draw.rounded_rectangle([x0, sy, x0 + sw, sy + sh], radius=10, fill=_rgb("#17171B"), outline=_rgb(_WIN if perfect else _BORDER), width=2)
+        draw.text((x0 + 18, sy + 14), k, font=f_stg_k, fill=_rgb(_MUTED))
+        draw.text((x0 + 18, sy + 42), v, font=f_stg_v, fill=_rgb(_WIN if perfect else _TEXT))
 
-    # Brand row
-    d.text((BX, 16), "Tempo", font=f_brand, fill=_rgb(_GOLD))
-    bw = int(d.textlength("Tempo", font=f_brand))
-    d.text((BX + bw + 12, 26), "WC26 · AI Predictor", font=f_sub, fill=_rgb(_MUTED))
-
-    # Match chip (right-aligned)
-    chip = f"WC26 · GRP {group} · {date}"
-    cw   = int(d.textlength(chip, font=f_chip))
-    cx   = W - BX - cw
-    cy   = 20
-    d.rounded_rectangle([cx - 8, cy - 4, cx + cw + 8, cy + 24],
-                        radius=5, fill=_rgb(_SURFACE_R))
-    d.text((cx, cy), chip, font=f_chip, fill=_rgb(_MUTED))
-
-    # Divider
-    d.line([(BX, 68), (W - BX, 68)], fill=_rgb(_BORDER), width=1)
-
-    # ── Teams section ─────────────────────────────────────────────────────────
-    # Layout: home left-aligned, away right-aligned, center column at W//2
-    CX = W // 2    # center x
-
-    # Y positions
-    Y_abbr = 78
-    Y_name = Y_abbr + 60    # 138
-    Y_pct  = Y_name + 54    # 192
-
-    # Home (left)
-    home_abbr = home[:3].upper()
-    d.text((BX, Y_abbr), home_abbr, font=f_abbr, fill=_rgb(_MUTED))
-    d.text((BX, Y_name), home,      font=f_team, fill=_rgb(_TEXT))
-    d.text((BX, Y_pct),  f"{p_h:.0%}", font=f_pct, fill=_rgb(_WIN))
-
-    # Away (right-aligned)
-    away_abbr = away[:3].upper()
-    away_s    = f"{p_a:.0%}"
-    aw_a = int(d.textlength(away_abbr, font=f_abbr))
-    aw_n = int(d.textlength(away,      font=f_team))
-    aw_p = int(d.textlength(away_s,    font=f_pct))
-    RX   = W - BX
-    d.text((RX - aw_a, Y_abbr), away_abbr, font=f_abbr, fill=_rgb(_MUTED))
-    d.text((RX - aw_n, Y_name), away,      font=f_team, fill=_rgb(_TEXT))
-    d.text((RX - aw_p, Y_pct),  away_s,    font=f_pct,  fill=_rgb(_LOSS))
-
-    # Center: VS + draw prob
-    vs_w  = int(d.textlength("VS", font=f_vs))
-    d.text((CX - vs_w // 2, Y_name + 4), "VS", font=f_vs, fill=_rgb(_BORDER))
-
-    dp_s  = f"{p_d:.0%}"
-    dp_w  = int(d.textlength(dp_s, font=f_dpct))
-    d.text((CX - dp_w // 2, Y_pct + 2), dp_s, font=f_dpct, fill=_rgb(_DRAW))
-
-    dl_w  = int(d.textlength("DRAW", font=f_chip))
-    d.text((CX - dl_w // 2, Y_pct + 48), "DRAW", font=f_chip, fill=_rgb(_MUTED))
-
-    # Divider
-    DY2 = 305
-    d.line([(BX, DY2), (W - BX, DY2)], fill=_rgb(_BORDER), width=1)
-
-    # ── Probability bar ───────────────────────────────────────────────────────
-    BAR_Y = 318
-    BAR_H = 44
-    BAR_X = BX
-    BAR_W = W - 2 * BX
-    GAP   = 3
-    R     = 8
-
-    w_win  = int(BAR_W * p_h)
-    w_draw = int(BAR_W * p_d)
-    w_loss = BAR_W - w_win - w_draw
-
-    x = BAR_X
-    d.rounded_rectangle([x, BAR_Y, x + w_win - GAP, BAR_Y + BAR_H],
-                        radius=R, fill=_rgb(_WIN), corners=(True, False, False, True))
-    if w_win > 60:
-        t = f"{p_h:.0%}"
-        tw = int(d.textlength(t, font=f_bar))
-        d.text((x + (w_win - GAP) // 2 - tw // 2, BAR_Y + 12),
-               t, font=f_bar, fill=_rgb(_WIN_TEXT))
-    x += w_win + GAP
-
-    d.rectangle([x, BAR_Y, x + w_draw - GAP, BAR_Y + BAR_H], fill=_rgb(_DRAW))
-    if w_draw > 60:
-        t = f"{p_d:.0%}"
-        tw = int(d.textlength(t, font=f_bar))
-        d.text((x + (w_draw - GAP) // 2 - tw // 2, BAR_Y + 12),
-               t, font=f_bar, fill=_rgb(_DRAW_TEXT))
-    x += w_draw + GAP
-
-    d.rounded_rectangle([x, BAR_Y, BAR_X + BAR_W, BAR_Y + BAR_H],
-                        radius=R, fill=_rgb(_LOSS), corners=(False, True, True, False))
-    if w_loss > 60:
-        t = f"{p_a:.0%}"
-        tw = int(d.textlength(t, font=f_bar))
-        d.text((x + w_loss // 2 - tw // 2, BAR_Y + 12),
-               t, font=f_bar, fill=_rgb(_LOSS_TEXT))
-
-    # Bar labels
-    LY = BAR_Y + BAR_H + 10
-    for lbl, ax, align in [
-        ("HOME WIN", BAR_X, "left"),
-        ("DRAW",     CX,    "center"),
-        ("AWAY WIN", RX,    "right"),
-    ]:
-        lw = int(d.textlength(lbl, font=f_foot))
-        lx = {"left": ax, "center": ax - lw // 2, "right": ax - lw}[align]
-        d.text((lx, LY), lbl, font=f_foot, fill=_rgb(_MUTED))
-
-    # ── Favored ───────────────────────────────────────────────────────────────
-    FAV_Y = LY + 36
-    best  = max(p_h, p_d, p_a)
-    if best == p_h:
-        fav_s = f"Favored: {home} {p_h:.0%}"
-    elif best == p_d:
-        fav_s = f"Favored: Draw {p_d:.0%}"
-    else:
-        fav_s = f"Favored: {away} {p_a:.0%}"
-
-    dot_x = BX + 1
-    d.ellipse([dot_x, FAV_Y + 5, dot_x + 10, FAV_Y + 15], fill=_rgb(_GOLD))
-    d.text((BX + 18, FAV_Y), fav_s, font=f_fav, fill=_rgb(_TEXT))
-
-    # ── Footer ────────────────────────────────────────────────────────────────
-    FOOT_Y = H - 44
-    d.line([(BX, FOOT_Y - 12), (W - BX, FOOT_Y - 12)], fill=_rgb(_BORDER), width=1)
-    foot_l = f"Data as of {ts} · Updates daily via batch"
-    foot_r = f"Tempo · {mv[:15]}"   # date+time portion only
-    d.text((BX, FOOT_Y), foot_l, font=f_foot, fill=_rgb(_MUTED))
-    frw = int(d.textlength(foot_r, font=f_foot))
-    d.text((W - BX - frw, FOOT_Y), foot_r, font=f_foot, fill=_rgb(_GOLD))
+    # Footer
+    draw.line([(64, 540), (_PNG_W - 64, 540)], fill=_rgb(_BORDER), width=2)
+    draw.text((64, 558), "Final: Spain 1–0 Argentina (AET)  ·  Pre-match 39% vs 36%  ·  RPS beats holdout 0.1671", font=f_foot, fill=_rgb(_MUTED))
+    draw.text((_PNG_W - 350, 558), "github.com/Raj1952/WorldCup26", font=f_foot, fill=_rgb(_GOLD))
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def match_proof_html(row: pd.Series) -> str:
+    home, away = str(row["home_team"]), str(row["away_team"])
+    ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
+    is_hit = bool(row["is_correct_90m"])
+    ko_ok = row.get("is_ko_adv_correct")
+    if is_hit:
+        badge, bcol = "HIT · 90M", "#4CA882"
+    elif bool(row["is_knockout"]) and pd.notna(ko_ok) and bool(ko_ok):
+        badge, bcol = "QUALIFIER CALLED", "#E8B84B"
+    else:
+        badge, bcol = "MISS", "#C9645C"
+    score = format_score_display(row)
+    call_lbl = short_outcome_label(str(row["pred_call"]), home, away)
+
+    return f"""
+<div class="sc-wrap"><div class="sc-card">
+  <div class="sc-rail"></div>
+  <div class="sc-body">
+    <div class="sc-top">
+      <div><span class="sc-brand">Tempo</span><span class="sc-sub">WC26 · {row['stage']} · {row['date']}</span></div>
+      <span class="sc-chip" style="color:{bcol};border-color:{bcol};">{badge}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:0.8rem 0 0.9rem;">
+      <div style="font-family:'Archivo',sans-serif;font-weight:800;font-size:1.35rem;color:#F4F1EA;">{home}</div>
+      <div style="font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1.45rem;color:#E8B84B;background:#1C1C21;border:1px solid #2A2A31;border-radius:8px;padding:4px 14px;">{score}</div>
+      <div style="font-family:'Archivo',sans-serif;font-weight:800;font-size:1.35rem;color:#F4F1EA;">{away}</div>
+    </div>
+    <div class="prob-bar-track" style="height:28px;margin-bottom:0.75rem;">
+      <div class="prob-seg seg-home" style="flex:{ph:.4f};">{ph:.0%}</div>
+      <div class="prob-seg seg-draw" style="flex:{pd_:.4f};">{pd_:.0%}</div>
+      <div class="prob-seg seg-away" style="flex:{pa:.4f};">{pa:.0%}</div>
+    </div>
+    <div class="sc-foot">
+      <span>Pre-match call: <strong style="color:#F4F1EA;">{call_lbl}</strong> ({float(row['pred_conf']):.0%})</span>
+      <span>RPS {float(row['rps']):.3f} · git:{row['commit_sha']}</span>
+    </div>
+  </div>
+</div></div>"""
+
+
+def match_proof_png(row: pd.Series) -> bytes:
+    """Render 1200×630 Individual Match Proof Card PNG."""
+    img = Image.new("RGB", (_PNG_W, _PNG_H), _rgb(_BG))
+    draw = ImageDraw.Draw(img)
+
+    draw.rounded_rectangle([24, 24, _PNG_W - 24, _PNG_H - 24], radius=22, fill=_rgb(_SURFACE), outline=_rgb(_BORDER), width=2)
+    rail_w = (_PNG_W - 48) // 3
+    draw.rectangle([24, 24, 24 + rail_w, 34], fill=_rgb(_WIN))
+    draw.rectangle([24 + rail_w, 24, 24 + 2 * rail_w, 34], fill=_rgb(_DRAW))
+    draw.rectangle([24 + 2 * rail_w, 24, _PNG_W - 24, 34], fill=_rgb(_LOSS))
+
+    home, away = str(row["home_team"]), str(row["away_team"])
+    ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
+    is_hit = bool(row["is_correct_90m"])
+    ko_ok = row.get("is_ko_adv_correct")
+    if is_hit:
+        badge, bcol = "HIT · 90M", _WIN
+    elif bool(row["is_knockout"]) and pd.notna(ko_ok) and bool(ko_ok):
+        badge, bcol = "QUALIFIER CALLED", _GOLD
+    else:
+        badge, bcol = "MISS", _LOSS
+    score = format_score_display(row)
+    call_lbl = short_outcome_label(str(row["pred_call"]), home, away)
+
+    f_brand = _font(_BOLD, 34)
+    f_sub = _font(_MONO, 17)
+    f_team = _font(_BOLD, 44)
+    f_score = _font(_MONO, 40)
+    f_seg = _font(_MONO, 26)
+    f_meta = _font(_MONO, 20)
+
+    draw.text((64, 66), "Tempo", font=f_brand, fill=_rgb(_GOLD))
+    draw.text((196, 78), f"WC26 · {str(row['stage']).upper()} · {row['date']}", font=f_sub, fill=_rgb(_MUTED))
+    draw.rounded_rectangle([_PNG_W - 280, 64, _PNG_W - 64, 106], radius=10, fill=_rgb(_SURFACE_R), outline=_rgb(bcol), width=2)
+    draw.text((_PNG_W - 255, 76), badge, font=f_sub, fill=_rgb(bcol))
+
+    # Teams & final score
+    draw.text((64, 185), home, font=f_team, fill=_rgb(_TEXT))
+    draw.rounded_rectangle([470, 176, 730, 246], radius=12, fill=_rgb(_SURFACE_R), outline=_rgb(_GOLD), width=2)
+    draw.text((515, 190), score[:10], font=f_score, fill=_rgb(_GOLD))
+    away_w = draw.textlength(away, font=f_team)
+    draw.text((_PNG_W - 64 - away_w, 185), away, font=f_team, fill=_rgb(_TEXT))
+
+    # Prob bar
+    bx, by, bw, bh = 64, 305, _PNG_W - 128, 76
+    wh = int(bw * ph)
+    wd = int(bw * pd_)
+    wa = bw - wh - wd
+    draw.rectangle([bx, by, bx + wh, by + bh], fill=_rgb(_WIN))
+    draw.rectangle([bx + wh, by, bx + wh + wd, by + bh], fill=_rgb(_DRAW))
+    draw.rectangle([bx + wh + wd, by, bx + bw, by + bh], fill=_rgb(_LOSS))
+    if wh > 70:
+        draw.text((bx + wh // 2 - 28, by + 22), f"{ph:.0%}", font=f_seg, fill=_rgb(_WIN_TEXT))
+    if wd > 70:
+        draw.text((bx + wh + wd // 2 - 28, by + 22), f"{pd_:.0%}", font=f_seg, fill=_rgb(_DRAW_TEXT))
+    if wa > 70:
+        draw.text((bx + wh + wd + wa // 2 - 28, by + 22), f"{pa:.0%}", font=f_seg, fill=_rgb(_LOSS_TEXT))
+
+    draw.text((64, 400), f"{home} win", font=f_sub, fill=_rgb(_MUTED))
+    draw.text((_PNG_W // 2 - 22, 400), "Draw", font=f_sub, fill=_rgb(_MUTED))
+    draw.text((_PNG_W - 220, 400), f"{away} win", font=f_sub, fill=_rgb(_MUTED))
+
+    draw.line([(64, 515), (_PNG_W - 64, 515)], fill=_rgb(_BORDER), width=2)
+    draw.text((64, 540), f"Pre-match call: {call_lbl} ({float(row['pred_conf']):.0%})  ·  RPS: {float(row['rps']):.3f}", font=f_meta, fill=_rgb(_TEXT))
+    draw.text((_PNG_W - 290, 540), f"Verified · git:{row['commit_sha']}", font=f_meta, fill=_rgb(_GOLD))
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
     return buf.getvalue()

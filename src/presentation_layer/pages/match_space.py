@@ -1,513 +1,327 @@
 """
-Match Space — Scatterternary of upcoming matches with known teams in W/D/L space.
+Match Space — Side-by-Side Predicted vs. Actual Outcome Space.
 
-Desktop: click point → gold ring + comparative context + consequence chain.
-Mobile:  text selectbox below chart (same session_state key, same panels).
-§0.5: every chart must filter or reveal on interaction.
+Left ternary:  Every archived match placed at its pre-match (p_home, p_draw, p_away),
+               colored by PREDICTED favorite (green=Home, blue=Draw, red=Away).
+Right ternary: The EXACT same points placed at their pre-match coordinates,
+               colored by what ACTUALLY happened (90-min result).
+Below:         Interactive match inspector + 3×3 Confusion Matrix heatmap.
 """
 
 from __future__ import annotations
 
-import json
-import sqlite3
-from datetime import date
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-from src.presentation_layer.theme import DARK
-from src.presentation_layer.charts.ternary import ternary_scatter
 from src.data_layer.team_aliases import get_flag_code
+from src.presentation_layer.archive import (
+    OUTCOME_LABELS,
+    format_result_badge,
+    format_score_display,
+    load_archive,
+    short_outcome_label,
+)
 from src.presentation_layer.flags import flag_img
-from src.presentation_layer.pages.today import _tournament_complete
+from src.presentation_layer.theme import DARK
 
-_PREDICTIONS_PATH = Path("predictions.parquet")
-_DB_PATH          = Path("data/tempo.db")
-_SK = "ms_selected"   # session_state key
+_BG = "rgba(0,0,0,0)"
+_SURFACE = "#141417"
+_BORDER = "#2A2A31"
+_TEXT = "#F4F1EA"
+_MUTED = "#A7A39B"
+_GOLD = "#E8B84B"
+_WIN = "#4CA882"
+_DRAW = "#6B8ABF"
+_LOSS = "#C9645C"
+_MONO = "JetBrains Mono, monospace"
+_BODY = "Inter, sans-serif"
 
-_REQUIRED_COLS = frozenset({
-    "match_id", "date", "home_team", "away_team",
-    "p_home", "p_draw", "p_away",
-    "model_version", "created_at",
-})
+_COLOR_MAP = {"H": _WIN, "D": _DRAW, "A": _LOSS}
+_SK = "ms_archive_selected"
 
 
-# ── Data loading ──────────────────────────────────────────────────────────────
+def _build_ternary(df: pd.DataFrame, color_col: str, selected_idx: int | None = None, show_hit_ring: bool = False) -> go.Figure:
+    colors = [_COLOR_MAP.get(str(r[color_col]), _MUTED) for _, r in df.iterrows()]
+    conf = df[["p_home", "p_draw", "p_away"]].max(axis=1)
+    sizes = (9 + 15 * (conf - 0.33) / 0.67).clip(lower=9, upper=24).tolist()
 
-@st.cache_data(ttl=120)
-def _load() -> pd.DataFrame | None:
-    if not _PREDICTIONS_PATH.exists():
-        return None
-    try:
-        df = pd.read_parquet(_PREDICTIONS_PATH)
-        if not _REQUIRED_COLS.issubset(df.columns):
-            return None
-        df["top_factors"] = df["top_factors"].apply(
-            lambda x: json.loads(x) if isinstance(x, str) else (x if isinstance(x, list) else [])
+    line_colors = []
+    line_widths = []
+    for i, (_, r) in enumerate(df.iterrows()):
+        if selected_idx is not None and i == selected_idx:
+            line_colors.append(_GOLD)
+            line_widths.append(3.2)
+        elif show_hit_ring:
+            line_colors.append("#F4F1EA" if bool(r["is_correct_90m"]) else "#111114")
+            line_widths.append(1.6 if bool(r["is_correct_90m"]) else 1.0)
+        else:
+            line_colors.append("#111114")
+            line_widths.append(1.0)
+
+    hover = []
+    for _, r in df.iterrows():
+        pred_lbl = short_outcome_label(str(r["pred_call"]), str(r["home_team"]), str(r["away_team"]))
+        act_lbl = OUTCOME_LABELS.get(str(r["outcome_90m"]), "—")
+        verdict = "✓ HIT" if bool(r["is_correct_90m"]) else "✗ MISS"
+        hover.append(
+            f"<b>{r['home_team']} {int(r['home_score'])}–{int(r['away_score'])} {r['away_team']}</b><br>"
+            f"{r['stage']} · {r['date']}<br>"
+            f"Pred: {float(r['p_home']):.0%} / {float(r['p_draw']):.0%} / {float(r['p_away']):.0%} ({pred_lbl})<br>"
+            f"Actual: {act_lbl} · <b>{verdict}</b><br>"
+            f"RPS: {float(r['rps']):.3f}"
         )
-        return df
-    except Exception:
-        return None
+
+    fig = go.Figure(
+        go.Scatterternary(
+            a=df["p_home"].tolist(),
+            b=df["p_draw"].tolist(),
+            c=df["p_away"].tolist(),
+            mode="markers",
+            marker=dict(
+                size=sizes,
+                color=colors,
+                opacity=0.88,
+                line=dict(color=line_colors, width=line_widths),
+            ),
+            text=hover,
+            customdata=list(range(len(df))),
+            hovertemplate="%{text}<extra></extra>",
+        )
+    )
+    ax_cfg = dict(
+        tickfont=dict(family=_MONO, size=9, color=_MUTED),
+        gridcolor=_BORDER,
+        linecolor=_BORDER,
+        tickformat=".0%",
+        dtick=0.25,
+    )
+    fig.update_layout(
+        template="tempo",
+        height=400,
+        margin=dict(l=28, r=28, t=34, b=28),
+        paper_bgcolor=_BG,
+        ternary=dict(
+            bgcolor="rgba(20,20,23,0.7)",
+            sum=1,
+            aaxis=dict(title=dict(text="Home Win", font=dict(color=_WIN, size=11, family=_BODY)), **ax_cfg),
+            baxis=dict(title=dict(text="Draw", font=dict(color=_DRAW, size=11, family=_BODY)), **ax_cfg),
+            caxis=dict(title=dict(text="Away Win", font=dict(color=_LOSS, size=11, family=_BODY)), **ax_cfg),
+        ),
+        showlegend=False,
+    )
+    return fig
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _load_elo() -> dict[str, float]:
-    """Return {team: current_elo} from elo_current table."""
-    if not _DB_PATH.exists():
-        return {}
-    try:
-        con = sqlite3.connect(str(_DB_PATH))
-        rows = con.execute("SELECT team, elo FROM elo_current").fetchall()
-        con.close()
-        return {r[0]: float(r[1]) for r in rows}
-    except Exception:
-        return {}
+def _confusion_matrix_fig(df: pd.DataFrame) -> go.Figure:
+    order = ["H", "D", "A"]
+    labels = ["Home Win", "Draw", "Away Win"]
+    mat = np.zeros((3, 3), dtype=int)
+    for _, r in df.iterrows():
+        pi = order.index(str(r["pred_call"]))
+        ai = order.index(str(r["outcome_90m"]))
+        mat[pi, ai] += 1
+
+    text = [[f"{mat[r, c]}" for c in range(3)] for r in range(3)]
+    fig = go.Figure(
+        go.Heatmap(
+            z=mat[::-1],
+            x=labels,
+            y=labels[::-1],
+            text=text[::-1],
+            texttemplate="%{text}",
+            textfont=dict(family=_MONO, size=15, color=_TEXT),
+            colorscale=[
+                [0.0, "#141417"],
+                [0.25, "#1E332B"],
+                [0.65, "#326F57"],
+                [1.0, _WIN],
+            ],
+            showscale=False,
+            hovertemplate="Predicted: %{y}<br>Actual: %{x}<br>Matches: <b>%{z}</b><extra></extra>",
+            xgap=3,
+            ygap=3,
+        )
+    )
+    fig.update_layout(
+        template="tempo",
+        height=265,
+        margin=dict(l=12, r=12, t=22, b=16),
+        xaxis=dict(title="Actual 90-min Outcome", side="top", tickfont=dict(color=_TEXT, size=11), showgrid=False),
+        yaxis=dict(title="Predicted Call", tickfont=dict(color=_TEXT, size=11), showgrid=False),
+    )
+    return fig
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _load_sim() -> pd.DataFrame | None:
-    """Run full-tournament Monte Carlo (cached 1 h). Returns None on failure."""
-    if not _DB_PATH.exists() or not _PREDICTIONS_PATH.exists():
-        return None
-    try:
-        from src.intelligence_layer.monte_carlo import simulate_full_tournament, N_SIMS, SEED
-        return simulate_full_tournament(str(_DB_PATH), str(_PREDICTIONS_PATH),
-                                        n_sims=N_SIMS, seed=SEED)
-    except Exception:
-        return None
-
-
-# ── Neighbor calculation ──────────────────────────────────────────────────────
-
-def _find_neighbors(row: pd.Series, upcoming: pd.DataFrame, k: int = 3) -> list[int]:
-    """Return k nearest match indices in (p_home, p_draw, p_away) space."""
-    sel  = np.array([float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])])
-    pts  = upcoming[["p_home", "p_draw", "p_away"]].values.astype(float)
-    dist = np.sqrt(((pts - sel) ** 2).sum(axis=1))
-    return [int(i) for i in np.argsort(dist) if dist[i] > 1e-9][:k]
-
-
-# ── Panel 1: Comparative Context ──────────────────────────────────────────────
-
-def _context_strip_html(
-    row: pd.Series,
-    upcoming: pd.DataFrame,
-    elo_map: dict[str, float],
-    neighbor_idxs: list[int],
-) -> str:
-    home = str(row["home_team"])
-    away = str(row["away_team"])
-
-    # Confidence: max probability for this match vs tournament average
-    conf     = max(float(row["p_home"]), float(row["p_draw"]), float(row["p_away"]))
-    conf_avg = float(upcoming[["p_home", "p_draw", "p_away"]].max(axis=1).mean())
-    conf_delta = conf - conf_avg
-    conf_tag   = "above avg" if conf_delta > 0.005 else ("below avg" if conf_delta < -0.005 else "at avg")
-    conf_color = "var(--win)" if conf_delta > 0.005 else ("var(--loss)" if conf_delta < -0.005 else "var(--text-muted)")
-
-    # Elo gap: |elo_home - elo_away| vs tournament average
-    h_elo = elo_map.get(home)
-    a_elo = elo_map.get(away)
-    if h_elo and a_elo:
-        gap = abs(h_elo - a_elo)
-        all_gaps = [
-            abs(elo_map[str(r["home_team"])] - elo_map[str(r["away_team"])])
-            for _, r in upcoming.iterrows()
-            if str(r["home_team"]) in elo_map and str(r["away_team"]) in elo_map
-        ]
-        avg_gap     = sum(all_gaps) / len(all_gaps) if all_gaps else None
-        gap_str     = f"{gap:.0f}"
-        avg_gap_str = f"tourn avg: {avg_gap:.0f}" if avg_gap else "—"
-        gap_delta   = gap - avg_gap if avg_gap else 0
-        gap_tag     = "larger gap" if gap_delta > 5 else ("smaller gap" if gap_delta < -5 else "near avg")
-        gap_color   = "var(--win)" if gap_delta > 5 else ("var(--loss)" if gap_delta < -5 else "var(--text-muted)")
-    else:
-        gap_str     = "—"
-        avg_gap_str = "—"
-        gap_tag     = ""
-        gap_color   = "var(--text-muted)"
-
-    # Similar matches: gold chips
-    nbr_chips = ""
-    for ni in neighbor_idxs:
-        if 0 <= ni < len(upcoming):
-            nr  = upcoming.iloc[ni]
-            h3  = str(nr["home_team"])[:3].upper()
-            a3  = str(nr["away_team"])[:3].upper()
-            nbr_chips += (
-                f'<span style="display:inline-flex;align-items:center;'
-                f'background:rgba(232,184,75,0.08);border:1px solid rgba(232,184,75,0.25);'
-                f'border-radius:5px;padding:2px 7px;margin:2px 4px 2px 0;'
-                f'font-family:\'JetBrains Mono\',monospace;font-size:0.67rem;'
-                f'color:var(--gold);letter-spacing:0.04em;">'
-                f'{h3}–{a3}</span>'
-            )
-    if not nbr_chips:
-        nbr_chips = '<span style="color:var(--text-muted);font-size:0.8rem;">—</span>'
-
-    cell = "display:flex;flex-direction:column;justify-content:center;padding:0.85rem 1.2rem;"
-    div  = "width:1px;background:var(--border);flex-shrink:0;margin:0.4rem 0;"
-    lbl  = ("font-family:'Inter',sans-serif;font-size:0.72rem;text-transform:uppercase;"
-            "letter-spacing:0.1em;color:var(--text-muted);margin-bottom:0.3rem;")
-    sub  = "font-family:'JetBrains Mono',monospace;font-size:0.68rem;color:var(--text-muted);margin-top:0.15rem;"
-
+def _selected_comparison_html(row: pd.Series) -> str:
+    home, away = str(row["home_team"]), str(row["away_team"])
+    hf = flag_img(get_flag_code(home), width=24, team_name=home)
+    af = flag_img(get_flag_code(away), width=24, team_name=away)
+    badge_lbl, badge_cls = format_result_badge(row)
+    ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
+    act_code = str(row["outcome_90m"])
+    pred_lbl = short_outcome_label(str(row["pred_call"]), home, away)
+    act_lbl = short_outcome_label(act_code, home, away)
+    score_txt = format_score_display(row)
     return f"""
-<div style="display:flex;align-items:stretch;border:1px solid var(--border);
-            border-radius:var(--radius-md);overflow:hidden;margin-bottom:1rem;">
-  <div style="{cell}">
-    <div style="{lbl}">Confidence</div>
-    <div style="display:flex;align-items:baseline;gap:0.45rem;">
-      <span style="font-family:'JetBrains Mono',monospace;font-size:1.45rem;
-                   font-weight:700;color:var(--gold);">{conf:.0%}</span>
-      <span style="font-family:'JetBrains Mono',monospace;font-size:0.68rem;
-                   color:{conf_color};">{conf_tag}</span>
+<div class="side-grid">
+  <div class="side-panel">
+    <div class="side-panel-label">Predicted Match Space (Pre-Match · git:{row['commit_sha']})</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.65rem;">
+      <span style="font-family:var(--ff-display);font-weight:800;font-size:1.05rem;color:var(--text);">
+        {hf} {home} vs {away} {af}
+      </span>
+      <span class="verdict-badge {badge_cls}">{badge_lbl}</span>
     </div>
-    <div style="{sub}">tourn avg: {conf_avg:.0%}</div>
-  </div>
-
-  <div style="{div}"></div>
-
-  <div style="{cell}">
-    <div style="{lbl}">Elo gap</div>
-    <div style="display:flex;align-items:baseline;gap:0.45rem;">
-      <span style="font-family:'JetBrains Mono',monospace;font-size:1.45rem;
-                   font-weight:700;color:var(--gold);">{gap_str}</span>
-      <span style="font-family:'JetBrains Mono',monospace;font-size:0.68rem;
-                   color:{gap_color};">{gap_tag}</span>
+    <div class="prob-bar-track" style="height:26px;margin-bottom:0.5rem;">
+      <div class="prob-seg seg-home" style="flex:{ph:.4f};">{ph:.0%}</div>
+      <div class="prob-seg seg-draw" style="flex:{pd_:.4f};">{pd_:.0%}</div>
+      <div class="prob-seg seg-away" style="flex:{pa:.4f};">{pa:.0%}</div>
     </div>
-    <div style="{sub}">{avg_gap_str}</div>
+    <div style="font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);">
+      Favored: <strong style="color:var(--text);">{pred_lbl}</strong> ({float(row['pred_conf']):.1%}) · {row['stage']} · {row['date']}
+    </div>
   </div>
-
-  <div style="{div}"></div>
-
-  <div style="{cell}flex:1;min-width:0;">
-    <div style="{lbl}">Similar matches</div>
-    <div style="margin:0.1rem 0 0.2rem;flex-wrap:wrap;">{nbr_chips}</div>
-    <div style="{sub}">highlighted on chart above</div>
+  <div class="side-panel">
+    <div class="side-panel-label">Actual Outcome on Pitch</div>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;margin-bottom:0.5rem;">
+      <span style="font-family:var(--ff-mono);font-weight:700;font-size:1.55rem;color:var(--gold);">{score_txt}</span>
+      <span style="font-family:var(--ff-mono);font-size:0.78rem;color:var(--text);">{act_lbl}</span>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:0.85rem;font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);margin-top:0.45rem;">
+      <span>P(actual): <strong style="color:var(--text);">{float(row['p_actual']):.1%}</strong></span>
+      <span>RPS: <strong style="color:var(--text);">{float(row['rps']):.4f}</strong></span>
+      <span>Log-Loss: <strong style="color:var(--text);">{float(row['log_loss']):.3f}</strong></span>
+    </div>
   </div>
 </div>"""
 
 
-# ── Panel 2: Consequence Chain ────────────────────────────────────────────────
-
-def _consequence_chain_html(row: pd.Series, sim: pd.DataFrame | None) -> str:
-    home = str(row["home_team"])
-    away = str(row["away_team"])
-
-    def _team_data(team: str) -> dict | None:
-        if sim is None:
-            return None
-        mask = sim["team"] == team
-        if not mask.any():
-            return None
-        r = sim[mask].iloc[0]
-        return {
-            "r32":   float(r.get("r32_pct",   0)),
-            "r16":   float(r.get("r16_pct",   0)),
-            "qf":    float(r.get("qf_pct",    0)),
-            "champ": float(r.get("champion_pct", 0)),
-        }
-
-    home_data = _team_data(home)
-    away_data = _team_data(away)
-    home_flag = flag_img(get_flag_code(home), width=24, team_name=home)
-    away_flag = flag_img(get_flag_code(away), width=24, team_name=away)
-
-    arrow = (
-        '<span style="color:var(--border);font-size:1.1rem;'
-        'padding:0 0.3rem;flex-shrink:0;">→</span>'
-    )
-
-    def _node(label: str, pct: float, is_champ: bool = False) -> str:
-        val_color = "var(--gold)" if is_champ else "var(--text)"
-        return (
-            f'<div style="text-align:center;min-width:52px;flex-shrink:0;">'
-            f'<div style="font-family:\'JetBrains Mono\',monospace;font-weight:700;'
-            f'font-size:0.95rem;color:{val_color};">{pct:.0%}</div>'
-            f'<div style="font-family:\'Inter\',sans-serif;font-size:0.62rem;'
-            f'color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">{label}</div>'
-            f'</div>'
-        )
-
-    def _r32_node(pct: float) -> str:
-        return (
-            f'<div style="text-align:center;min-width:72px;flex-shrink:0;">'
-            f'<div style="font-family:\'JetBrains Mono\',monospace;font-weight:700;'
-            f'font-size:0.95rem;color:var(--text);">{pct:.0%}</div>'
-            f'<div style="font-family:\'Inter\',sans-serif;font-size:0.62rem;'
-            f'color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;">to R32</div>'
-            f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:0.58rem;'
-            f'color:var(--text-muted);margin-top:2px;">opp: TBD via sim</div>'
-            f'</div>'
-        )
-
-    def _no_sim_row(flag: str, team: str) -> str:
-        return (
-            f'<div style="display:flex;align-items:center;gap:0.5rem;padding:0.55rem 0;">'
-            f'<div style="display:flex;align-items:center;gap:0.5rem;min-width:140px;">'
-            f'{flag}'
-            f'<span style="font-family:\'Archivo\',sans-serif;font-weight:800;'
-            f'font-size:0.92rem;color:var(--text);">{team}</span>'
-            f'</div>'
-            f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:0.72rem;'
-            f'color:var(--text-muted);">sim data loading…</span>'
-            f'</div>'
-        )
-
-    def _team_row(flag: str, team: str, data: dict | None, is_last: bool) -> str:
-        border = "" if is_last else "border-bottom:1px solid var(--border);"
-        if data is None:
-            return (
-                f'<div style="display:flex;align-items:center;gap:0.5rem;'
-                f'padding:0.55rem 0;{border}">'
-                f'<div style="display:flex;align-items:center;gap:0.5rem;min-width:140px;">'
-                f'{flag}'
-                f'<span style="font-family:\'Archivo\',sans-serif;font-weight:800;'
-                f'font-size:0.92rem;color:var(--text);">{team}</span>'
-                f'</div>'
-                f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:0.72rem;'
-                f'color:var(--text-muted);">—</span>'
-                f'</div>'
-            )
-        return (
-            f'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:0.15rem;'
-            f'padding:0.55rem 0;{border}">'
-            f'<div style="display:flex;align-items:center;gap:0.5rem;'
-            f'min-width:140px;flex-shrink:0;">'
-            f'{flag}'
-            f'<span style="font-family:\'Archivo\',sans-serif;font-weight:800;'
-            f'font-size:0.92rem;color:var(--text);">{team}</span>'
-            f'</div>'
-            f'{arrow}'
-            f'{_r32_node(data["r32"])}'
-            f'{arrow}'
-            f'{_node("to QF", data["qf"])}'
-            f'{arrow}'
-            f'{_node("Champion", data["champ"], is_champ=True)}'
-            f'</div>'
-        )
-
-    no_sim_note = ""
-    if sim is None:
-        no_sim_note = (
-            '<p style="font-family:\'JetBrains Mono\',monospace;font-size:0.68rem;'
-            'color:var(--text-muted);margin:0.5rem 0 0;">'
-            'Run <code>python pipelines/refresh.py --monte-carlo</code> for simulation data.</p>'
-        )
-
-    return (
-        f'<div style="padding:0.25rem 0;">'
-        f'{_team_row(home_flag, home, home_data, is_last=False)}'
-        f'{_team_row(away_flag, away, away_data, is_last=True)}'
-        f'{no_sim_note}'
-        f'</div>'
-    )
-
-
-# ── Page ──────────────────────────────────────────────────────────────────────
-
 def render(theme=DARK) -> None:
     st.markdown(
         '<div class="page-header">'
-        "<h1>Match Space</h1>"
+        '<h1>Match Space — Predicted vs. Actual</h1>'
         '<p class="subtitle">'
-        "Win / Draw / Loss probability space — click a point to inspect"
-        "</p>"
-        "</div>",
+        'Every dot sits at its pre-match probability coordinates. Left shows who Tempo favored; '
+        'right reveals what actually happened on the pitch.'
+        '</p>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
-    df = _load()
-    if df is None:
-        if _PREDICTIONS_PATH.exists():
-            st.markdown(
-                '<div class="no-data"><h3>Predictions file is missing or corrupted</h3>'
-                "<p>Last refresh may have failed — re-run "
-                "<code>python pipelines/refresh.py</code>.</p></div>",
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                '<div class="no-data"><h3>No predictions</h3>'
-                "<p>Run <code>python pipelines/refresh.py</code> first.</p></div>",
-                unsafe_allow_html=True,
-            )
+    archive = load_archive()
+    if archive.empty:
+        st.info("Archive not available yet. Run `python scripts/build_wc2026_archive.py`.")
         return
 
-    today_str = str(date.today())
-    upcoming = (
-        df[df["date"] >= today_str]
-        .pipe(lambda d: d[d["p_home"].notna()])
-        .copy()
-        .sort_values(["date", "kickoff_time"])
-        .reset_index(drop=True)
-    )
+    arch = archive[archive["has_prematch_pred"]].sort_values(["date", "kickoff_time"]).reset_index(drop=True)
+    hits_n = int(arch["is_correct_90m"].sum())
+    miss_n = len(arch) - hits_n
 
-    if upcoming.empty:
-        if _tournament_complete(db_path=str(_DB_PATH)):
-            st.markdown(
-                '<div class="no-data">'
-                '<h3>The 2026 World Cup is complete</h3>'
-                '<p>All 104 matches have been played. See <strong>Bracket</strong> for '
-                'the final result and <strong>Model Report</strong> for evaluation metrics.</p>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.info("No upcoming matches with concrete predictions. Check back after the next daily refresh.")
-        return
-
-    # Ternary chart is meaningless with fewer than 3 points — show cards instead.
-    if len(upcoming) < 3:
-        st.markdown(
-            f'<p style="color:var(--text-muted);font-size:0.82rem;margin-bottom:0.75rem;">'
-            f"Ternary chart requires 3+ matches — showing {len(upcoming)} upcoming match(es).</p>",
-            unsafe_allow_html=True,
+    # ── Stage filter ──────────────────────────────────────────────────────────
+    f_col, l_col = st.columns([2, 3])
+    with f_col:
+        stage_sel = st.radio(
+            "Stage filter",
+            ["All (76)", "Group (44)", "Knockout (32)"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="ms_stage_filter",
         )
-        for _, row in upcoming.iterrows():
-            home = str(row["home_team"])
-            away = str(row["away_team"])
-            p_h = float(row["p_home"])
-            p_d = float(row["p_draw"])
-            p_a = float(row["p_away"])
-            group = str(row.get("group_label", ""))
-            stage_lbl = f"Grp {group}" if len(group) == 1 else group
-            st.markdown(
-                f'<div style="border:1px solid var(--border);border-left:3px solid var(--gold);'
-                f'border-radius:8px;padding:1rem 1.2rem;margin-bottom:0.75rem;">'
-                f'<div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;'
-                f'letter-spacing:0.08em;margin-bottom:0.5rem;">'
-                f'WC26 · {stage_lbl} · {row.get("date", "")}</div>'
-                f'<div style="font-family:\'Archivo\',sans-serif;font-weight:800;'
-                f'font-size:1.1rem;margin-bottom:0.6rem;">'
-                f'{home} <span style="color:var(--text-muted)">vs</span> {away}</div>'
-                f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:0.82rem;'
-                f'color:var(--text-muted);">'
-                f'{home}: <span style="color:var(--gold)">{p_h:.0%}</span> · '
-                f'Draw: {p_d:.0%} · {away}: {p_a:.0%}</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        try:
-            pred_ts = pd.read_parquet(_PREDICTIONS_PATH, columns=["created_at"])["created_at"].max()
-            ts_str = pd.to_datetime(pred_ts).strftime("%Y-%m-%d %H:%M UTC")
-        except Exception:
-            ts_str = "unknown"
-        st.markdown(
-            f'<p class="data-stamp" style="margin-top:1.5rem;">'
-            f"Data as of <code>{ts_str}</code> · Updates daily via batch</p>",
-            unsafe_allow_html=True,
-        )
-        return
-
-    selected: int | None = st.session_state.get(_SK)
-
-    # Compute neighbors BEFORE rendering ternary so they can be highlighted.
-    neighbor_idxs: list[int] = []
-    if selected is not None and 0 <= selected < len(upcoming):
-        neighbor_idxs = _find_neighbors(upcoming.iloc[selected], upcoming)
-
-    # ── Ternary ───────────────────────────────────────────────────────────────
-    fig   = ternary_scatter(upcoming, selected_idx=selected, neighbor_idxs=neighbor_idxs)
-    event = st.plotly_chart(
-        fig,
-        width="stretch",
-        on_select="rerun",
-        selection_mode="points",
-        key="ternary_chart",
-    )
-
-    # Resolve click → update session_state.
-    if event and event.selection and event.selection.points:
-        pt      = event.selection.points[0]
-        new_pos = pt.get("point_index")
-        if new_pos is None:
-            new_pos = pt.get("point_number")
-        if new_pos is None:
-            cd = pt.get("customdata")
-            if isinstance(cd, (list, tuple)) and cd:
-                new_pos = int(cd[0])
-            elif cd is not None:
-                try:
-                    new_pos = int(cd)
-                except (TypeError, ValueError):
-                    new_pos = None
-        if new_pos is not None and new_pos != selected:
-            st.session_state[_SK] = new_pos
-            st.rerun()
-
-    # ── Mobile / keyboard selector ────────────────────────────────────────────
-    labels      = [
-        f"{r['home_team']} vs {r['away_team']}  ·  {r['date']}"
-        for _, r in upcoming.iterrows()
-    ]
-    sel_options = ["— select a match —"] + labels
-    cur_label   = labels[selected] if (selected is not None and selected < len(labels)) else sel_options[0]
-    chosen      = st.selectbox(
-        "Select match",
-        sel_options,
-        index=sel_options.index(cur_label) if cur_label in sel_options else 0,
-        label_visibility="collapsed",
-        key="ms_selectbox",
-    )
-    if chosen != sel_options[0]:
-        new_pos = labels.index(chosen)
-        if new_pos != selected:
-            st.session_state[_SK] = new_pos
-            st.rerun()
-    elif chosen == sel_options[0] and selected is not None:
-        st.session_state[_SK] = None
-        st.rerun()
-
-    # ── Detail panels ─────────────────────────────────────────────────────────
-    st.markdown(
-        '<hr style="border-color:var(--border);margin:0.75rem 0 1rem;">',
-        unsafe_allow_html=True,
-    )
-
-    if selected is not None and 0 <= selected < len(upcoming):
-        row     = upcoming.iloc[selected]
-        elo_map = _load_elo()
-
-        # Panel 1 — Comparative Context
-        st.markdown(
-            '<div class="sec-heading">Where this match sits</div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            _context_strip_html(row, upcoming, elo_map, neighbor_idxs),
-            unsafe_allow_html=True,
-        )
-
-        # Panel 2 — Consequence Chain
-        st.markdown(
-            '<div class="sec-heading">What happens next</div>',
-            unsafe_allow_html=True,
-        )
-        with st.spinner("Loading simulation…"):
-            sim = _load_sim()
-        st.markdown(
-            _consequence_chain_html(row, sim),
-            unsafe_allow_html=True,
-        )
-
+    if stage_sel.startswith("Group"):
+        view = arch[~arch["is_knockout"]].reset_index(drop=True)
+    elif stage_sel.startswith("Knockout"):
+        view = arch[arch["is_knockout"]].reset_index(drop=True)
     else:
+        view = arch
+
+    with l_col:
         st.markdown(
-            '<p style="color:var(--text-muted);font-size:0.85rem;padding:0.2rem 0 1rem;">'
-            "Click a point above or use the selector — context and consequence panels reveal here.</p>",
+            f'<div style="display:flex;justify-content:flex-end;gap:0.9rem;align-items:center;'
+            f'padding-top:0.35rem;font-family:var(--ff-mono);font-size:0.7rem;color:var(--text-muted);">'
+            f'<span><span style="color:var(--win);">●</span> Home</span>'
+            f'<span><span style="color:var(--draw);">●</span> Draw</span>'
+            f'<span><span style="color:var(--loss);">●</span> Away</span>'
+            f'<span>· {hits_n} hits / {miss_n} misses</span>'
+            f'</div>',
             unsafe_allow_html=True,
         )
 
-    # ── Data stamp ────────────────────────────────────────────────────────────
-    try:
-        pred_ts = pd.read_parquet(_PREDICTIONS_PATH, columns=["created_at"])["created_at"].max()
-        ts_str  = pd.to_datetime(pred_ts).strftime("%Y-%m-%d %H:%M UTC")
-    except Exception:
-        ts_str = "unknown"
+    selected = st.session_state.get(_SK)
+    if selected is not None and selected >= len(view):
+        selected = None
+
+    # ── Side-by-side Dual Ternary ─────────────────────────────────────────────
+    col_left, col_right = st.columns(2)
+    with col_left:
+        st.markdown(
+            '<div class="sec-heading">Predicted Space · colored by model pick</div>',
+            unsafe_allow_html=True,
+        )
+        fig_pred = _build_ternary(view, "pred_call", selected_idx=selected, show_hit_ring=False)
+        st.plotly_chart(fig_pred, width="stretch", key="ms_tern_pred")
+
+    with col_right:
+        st.markdown(
+            '<div class="sec-heading">Actual Outcome Space · colored by real result</div>',
+            unsafe_allow_html=True,
+        )
+        fig_act = _build_ternary(view, "outcome_90m", selected_idx=selected, show_hit_ring=True)
+        st.plotly_chart(fig_act, width="stretch", key="ms_tern_act")
+
+    # ── Match selector + side-by-side inspector ───────────────────────────────
+    labels = [
+        f"{r['stage']} · {r['home_team']} {int(r['home_score'])}–{int(r['away_score'])} {r['away_team']} ({r['date']})"
+        for _, r in view.iterrows()
+    ]
+    default_idx = selected if selected is not None else len(labels) - 1
+    chosen = st.selectbox(
+        "Inspect match",
+        labels,
+        index=max(0, min(default_idx, len(labels) - 1)),
+        key="ms_inspect_select",
+    )
+    sel_pos = labels.index(chosen)
+    st.session_state[_SK] = sel_pos
+    st.markdown(_selected_comparison_html(view.iloc[sel_pos]), unsafe_allow_html=True)
+
+    # ── Confusion Matrix + Distribution insights ──────────────────────────────
+    c_cm, c_note = st.columns([1.2, 1])
+    with c_cm:
+        st.markdown(
+            '<div class="sec-heading">Confusion Matrix (90-min Predicted vs. Actual)</div>',
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(_confusion_matrix_fig(view), width="stretch", key="ms_cm")
+    with c_note:
+        st.markdown(
+            '<div class="sec-heading">Why draws sit near the center</div>',
+            unsafe_allow_html=True,
+        )
+        n_draws_actual = int((view["outcome_90m"] == "D").sum())
+        n_draws_pred = int((view["pred_call"] == "D").sum())
+        avg_p_hit = float(view[view["is_correct_90m"]]["p_actual"].mean()) if (view["is_correct_90m"]).any() else 0.0
+        avg_p_miss = float(view[~view["is_correct_90m"]]["p_actual"].mean()) if (~view["is_correct_90m"]).any() else 0.0
+        st.markdown(
+            f'<div class="side-panel" style="margin-top:0.35rem;">'
+            f'<p style="font-size:0.86rem;color:var(--text-muted);line-height:1.55;margin:0 0 0.7rem;">'
+            f'Under proper scoring rules (RPS / log-loss), a well-calibrated model rarely gives Draw '
+            f'the highest single probability even when it occurs frequently. '
+            f'In this slice, <strong style="color:var(--text);">{n_draws_actual}</strong> matches finished level '
+            f'while Draw was the single top pick <strong style="color:var(--text);">{n_draws_pred}</strong> times.</p>'
+            f'<div class="kpi-strip" style="grid-template-columns:1fr 1fr;">'
+            f'<div class="kpi-tile"><div class="kpi-label">Avg P(actual) on hits</div>'
+            f'<div class="kpi-value kpi-value--win" style="font-size:1.25rem;">{avg_p_hit:.1%}</div></div>'
+            f'<div class="kpi-tile"><div class="kpi-label">Avg P(actual) on misses</div>'
+            f'<div class="kpi-value" style="color:var(--loss);font-size:1.25rem;">{avg_p_miss:.1%}</div></div>'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+
     st.markdown(
-        f'<p class="data-stamp" style="margin-top:1.5rem;">'
-        f"Data as of <code>{ts_str}</code> · Updates daily via batch</p>",
+        '<p class="data-stamp" style="margin-top:1.5rem;">'
+        '76 git-verified pre-match forecasts (Jun 19–Jul 19, 2026) · '
+        'White border on right ternary marks exact 90-min hits</p>',
         unsafe_allow_html=True,
     )

@@ -140,7 +140,7 @@ def _nav_html(current_page: str) -> str:
     <ul class="tempo-nav-links" role="menubar" aria-label="Main pages">
       {links_html}
     </ul>
-    <span class="tempo-nav-meta" aria-hidden="true">Updates daily · batch</span>
+    <span class="tempo-nav-meta" aria-hidden="true">2026 Final Archive · 104 matches</span>
   </div>
 </nav>
 """
