@@ -147,11 +147,12 @@ def _result_card_html(row: pd.Series) -> str:
         bar_html = _prob_bar_html(ph, pd_, pa, home, away)
         call_txt = short_outcome_label(str(row["pred_call"]), home, away)
         conf_pct = float(row["pred_conf"])
+        conf_fmt = f"{conf_pct:.1%}" if abs(ph - pa) < 0.015 else f"{conf_pct:.0%}"
         rps_val = float(row["rps"])
         sha = str(row.get("commit_sha", ""))
         footer = (
             f'<div class="rec-footer">'
-            f'<span>Pre-match call: <strong style="color:var(--text);">{call_txt}</strong> ({conf_pct:.0%})</span>'
+            f'<span>Pre-match call: <strong style="color:var(--text);">{call_txt}</strong> ({conf_fmt})</span>'
             f'<span>RPS <strong style="color:var(--text);">{rps_val:.3f}</strong> · '
             f'<span class="sha-chip">git:{sha}</span></span>'
             f'</div>'
@@ -200,36 +201,35 @@ def render(theme=DARK) -> None:
     st.markdown(_hero_summary_html(summary), unsafe_allow_html=True)
 
     # ── Filters ───────────────────────────────────────────────────────────────
-    c1, c2, c3 = st.columns([2.2, 1.4, 1.4])
-    with c1:
-        verdict_filter = st.radio(
-            "Outcome filter",
-            ["Pre-match (76)", "All (104)", "Hits", "Misses", "KO", "Upsets", "Pre-launch"],
-            horizontal=True,
-            label_visibility="collapsed",
-            key="arc_verdict_filter",
-        )
-    with c2:
+    verdict_filter = st.radio(
+        "Outcome filter",
+        ["Pre-match (76)", "All (104)", "Hits", "Misses", "KO", "Upsets", "Pre-launch"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="arc_verdict_filter",
+    )
+    c_stg, c_srt, c_q = st.columns([1.2, 1.4, 2.2])
+    with c_stg:
         stage_filter = st.selectbox(
             "Stage",
             ["All stages", "Final", "3P", "SF", "QF", "R16", "R32", "Group"],
             label_visibility="collapsed",
             key="arc_stage_filter",
         )
-    with c3:
+    with c_srt:
         sort_by = st.selectbox(
             "Sort",
             ["Stage (Final → Group)", "Date (newest first)", "Date (oldest first)", "Best RPS (hits)", "Worst RPS (upsets)"],
             label_visibility="collapsed",
             key="arc_sort_by",
         )
-
-    team_query = st.text_input(
-        "Filter by team",
-        placeholder="Search team (e.g. Spain, Argentina, Norway, Brazil)…",
-        label_visibility="collapsed",
-        key="arc_team_search",
-    ).strip().lower()
+    with c_q:
+        team_query = st.text_input(
+            "Filter by team",
+            placeholder="Search team (e.g. Spain, Argentina, Norway, Brazil)…",
+            label_visibility="collapsed",
+            key="arc_team_search",
+        ).strip().lower()
 
     view = archive.copy()
     if verdict_filter == "Pre-match (76)":

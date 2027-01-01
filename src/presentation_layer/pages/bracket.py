@@ -56,7 +56,7 @@ def _ko_tile_html(row: pd.Series, is_final: bool = False) -> str:
     note = str(row.get("result_note", "") or "")
     ph, pa = float(row["p_home"]), float(row["p_away"])
     fav_pct = ph if fav == home else pa
-    suffix = " AET" if "extra time" in note.lower() else (" P" if "penalt" in note.lower() else "")
+    suffix = " (AET)" if "extra time" in note.lower() else (" (P)" if "penalt" in note.lower() else "")
 
     mod = "ko-tile--final" if is_final else ("ko-tile--ok" if ko_ok else "ko-tile--miss")
     h_cls = "ko-row ko-row--win" if adv == home else "ko-row"
@@ -65,12 +65,12 @@ def _ko_tile_html(row: pd.Series, is_final: bool = False) -> str:
     af = flag_img(get_flag_code(away), width=15, team_name=away)
     badge_color = "var(--win)" if ko_ok else "var(--loss)"
     badge_txt = "✓" if ko_ok else "✗"
-    tag = "FINAL · " if is_final else ("3P · " if str(row["stage"]) == "3P" else "")
+    tag = f"FINAL{suffix} · " if is_final else (f"3P · " if str(row["stage"]) == "3P" else (f"{suffix.strip()} · " if suffix else ""))
 
     return f"""
 <div class="ko-tile {mod}">
-  <div class="{h_cls}"><span>{hf} {home}</span><span class="ko-score">{hs}{suffix if adv == home else ''}</span></div>
-  <div class="{a_cls}"><span>{af} {away}</span><span class="ko-score">{as_}{suffix if adv == away else ''}</span></div>
+  <div class="{h_cls}"><span>{hf} {home}</span><span class="ko-score">{hs}</span></div>
+  <div class="{a_cls}"><span>{af} {away}</span><span class="ko-score">{as_}</span></div>
   <div class="ko-meta">
     <span>{tag}Fav: {fav} {fav_pct:.0%}</span>
     <span style="color:{badge_color};font-weight:700;">{badge_txt}</span>
@@ -80,9 +80,14 @@ def _ko_tile_html(row: pd.Series, is_final: bool = False) -> str:
 
 def _round_col_html(title: str, df_round: pd.DataFrame, is_final_col: bool = False) -> str:
     n_ok = int(df_round["is_ko_adv_correct"].sum()) if len(df_round) else 0
+    ordered = (
+        df_round.sort_values(["stage_order", "date", "kickoff_time"], ascending=[False, True, True])
+        if is_final_col
+        else df_round.sort_values(["stage_order", "date", "kickoff_time"])
+    )
     tiles = "".join(
         _ko_tile_html(r, is_final=(str(r["stage"]) == "Final"))
-        for _, r in df_round.sort_values(["stage_order", "date", "kickoff_time"]).iterrows()
+        for _, r in ordered.iterrows()
     )
     return (
         f'<div>'

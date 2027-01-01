@@ -90,7 +90,7 @@ def _dual_audit_html(live: dict, holdout: dict) -> str:
     </div>
   </div>
   <div class="side-panel">
-    <div class="side-panel-label">Historical Holdout · Untouched Test Split (n = {int(h_n):,} )</div>
+    <div class="side-panel-label">Historical Holdout · Untouched Test Split (n = {int(h_n):,})</div>
     <div style="display:flex;align-items:baseline;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.65rem;">
       <span style="font-family:var(--ff-mono);font-size:2.4rem;font-weight:700;color:var(--text);line-height:1;font-variant-numeric:tabular-nums;">
         {h_rps_s}
@@ -101,7 +101,7 @@ def _dual_audit_html(live: dict, holdout: dict) -> str:
       1X2 Acc (secondary): <strong style="color:var(--text);">{f'{h_acc:.1%}' if h_acc is not None else '—'}</strong><br>
       Log-Loss: <strong style="color:var(--text);">{f'{h_ll:.4f}' if h_ll is not None else '—'}</strong> ·
       Brier: <strong style="color:var(--text);">{f'{h_brier:.4f}' if h_brier is not None else '—'}</strong> ·
-      Model: <span style="opacity:0.8;">{str(holdout.get('model_version','—'))[:22]}</span>
+      Model: <code style="font-size:0.68rem;">{str(holdout.get('model_version','—'))}</code>
     </div>
   </div>
 </div>"""
@@ -110,7 +110,7 @@ def _dual_audit_html(live: dict, holdout: dict) -> str:
 def _stage_rps_chart(sdf: pd.DataFrame, rps_uniform: float) -> go.Figure:
     colors = [_WIN if v < rps_uniform else _LOSS for v in sdf["mean_rps"]]
     text = [
-        f"{r['mean_rps']:.3f}  ({int(r['correct_90m'])}/{int(r['n'])} hits)"
+        f"{r['mean_rps']:.3f} ({int(r['correct_90m'])}/{int(r['n'])})"
         for _, r in sdf.iterrows()
     ]
     fig = go.Figure(
@@ -120,26 +120,29 @@ def _stage_rps_chart(sdf: pd.DataFrame, rps_uniform: float) -> go.Figure:
             orientation="h",
             marker=dict(color=colors, opacity=0.88, line=dict(width=0)),
             text=text,
-            textposition="outside",
-            textfont=dict(family=_MONO, size=10, color=_TEXT),
+            textposition="inside",
+            insidetextanchor="end",
+            textfont=dict(family=_MONO, size=10, color="#0B0F0D"),
             hovertemplate="<b>%{y}</b><br>Mean RPS: %{x:.4f}<extra></extra>",
-            cliponaxis=False,
         )
     )
-    fig.add_vline(
-        x=rps_uniform,
-        line_dash="dot",
-        line_color=_GOLD,
-        line_width=1.5,
-        annotation_text=f"Uniform {rps_uniform:.3f}",
-        annotation_position="top",
-        annotation_font=dict(family=_MONO, size=10, color=_GOLD),
+    fig.add_shape(
+        type="line",
+        xref="x", yref="paper",
+        x0=rps_uniform, x1=rps_uniform, y0=0, y1=1,
+        line=dict(color=_GOLD, width=1.6, dash="dot"),
+        layer="below",
+    )
+    fig.add_annotation(
+        x=rps_uniform, y=1.03, xref="x", yref="paper",
+        text=f"Uniform {rps_uniform:.3f}", showarrow=False,
+        font=dict(family=_MONO, size=10, color=_GOLD),
     )
     fig.update_layout(
         template="tempo",
-        height=290,
-        margin=dict(l=12, r=135, t=28, b=16),
-        xaxis=dict(title="Mean RPS (lower = better)", range=[0, max(0.36, float(sdf["mean_rps"].max()) + 0.08)], gridcolor=_BORDER),
+        height=300,
+        margin=dict(l=12, r=24, t=34, b=16),
+        xaxis=dict(title="Mean RPS (lower = better)", range=[0, max(0.32, float(sdf["mean_rps"].max()) + 0.04)], gridcolor=_BORDER),
         yaxis=dict(autorange="reversed", showgrid=False),
     )
     return fig
@@ -243,8 +246,11 @@ def _reliability_diagram(cal_hist: pd.DataFrame, live_cal: pd.DataFrame, conf_df
 
     ax = dict(gridcolor=_BORDER, color=_MUTED, tickfont=dict(family=_MONO, size=10, color=_MUTED), linecolor=_BORDER)
     fig.update_layout(
-        template="tempo", height=520, margin=dict(l=12, r=12, t=54, b=12),
-        legend=dict(orientation="h", y=1.08, x=0, bgcolor="rgba(0,0,0,0)", font=dict(color=_MUTED, size=10)),
+        template="tempo", height=560, margin=dict(l=12, r=12, t=92, b=12),
+        legend=dict(
+            orientation="h", yanchor="bottom", y=1.08, xanchor="center", x=0.5,
+            bgcolor="rgba(0,0,0,0)", font=dict(color=_MUTED, size=10),
+        ),
     )
     fig.update_xaxes(**ax)
     fig.update_yaxes(**ax)
@@ -332,7 +338,7 @@ def render(theme=DARK) -> None:
         st.markdown('<div class="sec-heading" style="margin-top:1.25rem;">Model Registry (24 verified artifacts)</div>', unsafe_allow_html=True)
         reg_rows = [
             {
-                "Version": r.get("version", "")[:32],
+                "Version": r.get("version", ""),
                 "Type": r.get("model_type", ""),
                 "Log-Loss": f"{r.get('log_loss_test', 0):.4f}",
                 "Brier": f"{r.get('brier_test', 0):.4f}",

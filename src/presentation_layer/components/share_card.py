@@ -70,9 +70,9 @@ _MONO = [
 
 def share_card_css() -> str:
     return """<style>
-.sc-wrap { width: 640px; max-width: 100%; overflow-x: auto; }
+.sc-wrap { width: 720px; max-width: 100%; overflow-x: auto; margin: 0 auto; }
 .sc-card {
-  width: 640px; background: #111114; border: 1px solid #2A2A31;
+  width: 720px; max-width: 100%; background: #111114; border: 1px solid #2A2A31;
   border-radius: 14px; overflow: hidden; font-family: 'Inter', sans-serif;
   box-sizing: border-box;
 }
@@ -145,7 +145,7 @@ def report_card_html(summary: dict, sdf: pd.DataFrame) -> str:
       <span class="sc-chip">Champion Called: {summary['champion']}</span>
     </div>
     <div class="sc-headline">2026 World Cup — Final Report Card</div>
-    <p class="sc-lead">76 strictly pre-match forecasts locked in Git before kick-off · Zero leakage · Jun 19–Jul 19, 2026</p>
+    <p class="sc-lead">76 pre-match forecasts locked in Git before kick-off · Zero leakage · Jun 19–Jul 19, 2026</p>
     <div class="sc-kpis">
       <div class="sc-kpi">
         <div class="sc-kpi-lbl">1X2 Accuracy (90m)</div>

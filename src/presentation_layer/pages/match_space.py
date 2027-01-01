@@ -94,8 +94,8 @@ def _build_ternary(df: pd.DataFrame, color_col: str, selected_idx: int | None = 
         tickfont=dict(family=_MONO, size=9, color=_MUTED),
         gridcolor=_BORDER,
         linecolor=_BORDER,
-        tickformat=".0%",
-        dtick=0.25,
+        tickvals=[0.25, 0.5, 0.75],
+        ticktext=["25%", "50%", "75%"],
     )
     fig.update_layout(
         template="tempo",
@@ -299,10 +299,11 @@ def render(theme=DARK) -> None:
             '<div class="sec-heading">Why draws sit near the center</div>',
             unsafe_allow_html=True,
         )
+        is_hit = view["is_correct_90m"].fillna(False).astype(bool)
         n_draws_actual = int((view["outcome_90m"] == "D").sum())
         n_draws_pred = int((view["pred_call"] == "D").sum())
-        avg_p_hit = float(view[view["is_correct_90m"]]["p_actual"].mean()) if (view["is_correct_90m"]).any() else 0.0
-        avg_p_miss = float(view[~view["is_correct_90m"]]["p_actual"].mean()) if (~view["is_correct_90m"]).any() else 0.0
+        avg_p_hit = float(view.loc[is_hit, "p_actual"].mean()) if is_hit.any() else 0.0
+        avg_p_miss = float(view.loc[~is_hit, "p_actual"].mean()) if (~is_hit).any() else 0.0
         st.markdown(
             f'<div class="side-panel" style="margin-top:0.35rem;">'
             f'<p style="font-size:0.86rem;color:var(--text-muted);line-height:1.55;margin:0 0 0.7rem;">'

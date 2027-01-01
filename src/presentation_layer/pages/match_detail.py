@@ -38,6 +38,14 @@ def _scoreboard_header_html(row: pd.Series) -> str:
     score_txt = format_score_display(row)
     badge_lbl, badge_cls = format_result_badge(row)
 
+    note_raw = str(row.get("result_note", "") or "")
+    if "extra time" in note_raw.lower():
+        sub_score = f"{row['advancing_team']} won AET · 90m draw"
+    elif "penalt" in note_raw.lower():
+        sub_score = f"{row['advancing_team']} won on pens · 90m draw"
+    else:
+        sub_score = "Full Time (90m)"
+
     return f"""
 <div class="archive-hero" style="margin-bottom:1rem;">
   <div class="archive-hero-rail"></div>
@@ -55,7 +63,7 @@ def _scoreboard_header_html(row: pd.Series) -> str:
         {int(row['home_score'])} – {int(row['away_score'])}
       </div>
       <div style="font-family:var(--ff-mono);font-size:0.65rem;color:var(--text-muted);margin-top:4px;text-transform:uppercase;letter-spacing:0.06em;">
-        {score_txt if '(' in score_txt else 'Full Time (90m)'}
+        {sub_score}
       </div>
     </div>
     <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.65rem;min-width:0;text-align:right;">
@@ -89,11 +97,12 @@ def _side_by_side_html(row: pd.Series) -> str:
         ko_ok = bool(row.get("is_ko_adv_correct"))
         ko_color = "var(--win)" if ko_ok else "var(--loss)"
         ko_icon = "✓" if ko_ok else "✗"
+        clean_note = "1–0 AET" if "1-0 aet" in note.lower() else ("penalties" if "penalt" in note.lower() else ("extra time" if "extra time" in note.lower() else "90 min"))
         ko_row = (
             f'<div style="margin-top:0.6rem;padding-top:0.55rem;border-top:1px solid var(--border);'
             f'font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);">'
-            f'Advancing team: <strong style="color:var(--text);">{adv}</strong> '
-            f'({note if note else "90 min"}) · Pre-match fav: {fav} '
+            f'Advancing: <strong style="color:var(--text);">{adv}</strong> ({clean_note}) '
+            f'· Pre-match fav: {fav} '
             f'<strong style="color:{ko_color};">{ko_icon}</strong></div>'
         )
 
@@ -208,13 +217,24 @@ def render(theme=DARK) -> None:
         st.info("No archived factor drivers for this match.")
 
     # ── Metadata strip ────────────────────────────────────────────────────────
-    m1, m2, m3 = st.columns(3)
-    with m1:
-        st.metric("Model version", str(row.get("model_version", "—"))[:20])
-    with m2:
-        st.metric("Pre-match confidence", f"{float(row['pred_conf']):.1%}")
-    with m3:
-        st.metric("Archived commit", f"git:{row.get('commit_sha', '—')}")
+    st.markdown(
+        f"""
+<div class="kpi-strip" style="margin-top:0.75rem;">
+  <div class="kpi-tile">
+    <div class="kpi-label">Model Version</div>
+    <div style="font-family:var(--ff-mono);font-size:0.78rem;color:var(--text);word-break:break-all;margin-top:4px;">{row.get('model_version', '—')}</div>
+  </div>
+  <div class="kpi-tile">
+    <div class="kpi-label">Pre-Match Confidence</div>
+    <div class="kpi-value" style="font-size:1.3rem;">{float(row['pred_conf']):.1%}</div>
+  </div>
+  <div class="kpi-tile">
+    <div class="kpi-label">Archived Git Commit</div>
+    <div class="kpi-value" style="font-size:1.25rem;color:var(--text);">git:{row.get('commit_sha', '—')}</div>
+  </div>
+</div>""",
+        unsafe_allow_html=True,
+    )
 
     st.markdown(
         '<p class="data-stamp" style="margin-top:1.25rem;">'
