@@ -1,10 +1,16 @@
 """
-Predictions vs. Actual Results — Verified 2026 World Cup Post-Tournament Archive.
+Predictions vs. Actual Results — Editorial Proof-of-Record Landing Page.
 
-Shows the complete 104-match official tournament record side by side with
-Tempo's strictly pre-match, git-committed forecasts (76 archived matches from
-June 19 through the Final on July 19, 2026). The 28 matches played before
-Tempo launched on June 19 are clearly labeled as Pre-launch with no forecast.
+UI/UX principles applied:
+  - Aesthetic-Usability & Occam's Razor: open editorial canvas, zero card soup,
+    gold reserved strictly for focal proof numerals and the Final spotlight.
+  - Visual Hierarchy & Serial Position: monumental headline + unboxed KPI strip
+    + featured World Cup Final spotlight at the top, followed by scannable rows.
+  - Hick's Law & Miller's Law: 4 clean view pills (not 7), compact expandable
+    secondary filters (Progressive Disclosure).
+  - Goal-Gradient: inline accuracy meters under headline KPIs.
+  - Fitts's Law & Recognition over Recall: full-row clickable scoreboard links
+    straight into Match Detail (?page=match-detail&m=<match_id>).
 """
 
 from __future__ import annotations
@@ -20,7 +26,6 @@ from src.data_layer.team_aliases import get_flag_code
 from src.presentation_layer.archive import (
     compute_tournament_summary,
     format_result_badge,
-    format_score_display,
     load_archive,
     short_outcome_label,
 )
@@ -46,7 +51,6 @@ def _tournament_complete(db_path: str = "data/tempo.db") -> bool:
 
 
 def _load_predictions() -> pd.DataFrame | None:
-    """Retained helper for live-mode checks; returns None if missing/corrupt."""
     if not _PREDICTIONS_PATH.exists():
         return None
     try:
@@ -60,73 +64,91 @@ def _load_predictions() -> pd.DataFrame | None:
         return None
 
 
-def _prob_bar_html(p_h: float, p_d: float, p_a: float, home: str, away: str) -> str:
-    total = p_h + p_d + p_a
-    if total <= 0:
-        return ""
-    ph, pd_, pa = p_h / total, p_d / total, p_a / total
-    h_lbl = f"{ph:.0%}" if ph >= 0.09 else ""
-    d_lbl = f"{pd_:.0%}" if pd_ >= 0.09 else ""
-    a_lbl = f"{pa:.0%}" if pa >= 0.09 else ""
-    return (
-        f'<div class="prob-bar-track" role="img" style="height:24px;" '
-        f'aria-label="Pre-match: {home} {ph:.0%}, Draw {pd_:.0%}, {away} {pa:.0%}">'
-        f'<div class="prob-seg seg-home" style="flex:{ph:.4f};font-size:0.68rem;">{h_lbl}</div>'
-        f'<div class="prob-seg seg-draw" style="flex:{pd_:.4f};font-size:0.68rem;">{d_lbl}</div>'
-        f'<div class="prob-seg seg-away" style="flex:{pa:.4f};font-size:0.68rem;">{a_lbl}</div>'
-        f'</div>'
-    )
-
-
-def _hero_summary_html(s: dict) -> str:
+def _hero_html(s: dict) -> str:
     champ = s.get("champion", "Spain")
-    champ_flag = flag_img(get_flag_code(champ), width=22, team_name=champ)
-    champ_note = "called pre-match" if s.get("champion_called") else "missed"
+    cf = flag_img(get_flag_code(champ), width=26, team_name=champ)
     rps_delta = s["rps_uniform"] - s["mean_rps"]
     return f"""
-<div class="archive-hero">
-  <div class="archive-hero-rail"></div>
-  <div class="archive-eyebrow">
+<section class="ed-hero">
+  <div class="ed-eyebrow">
     <span>2026 FIFA World Cup · Verified Proof-of-Record</span>
-    <span>76 git-committed pre-match calls · Jun 19 – Jul 19, 2026</span>
+    <span class="ed-eyebrow-muted">76 git-committed pre-match calls · zero hindsight</span>
   </div>
-  <h1 class="archive-title">Predictions vs. Actual Results</h1>
-  <p class="archive-lead">
-    Every pre-match call below was locked into Git before kick-off — zero hindsight, zero leakage.
-    Tempo beat both theoretical baselines on Ranked Probability Score while calling
-    <strong>{s['ko_correct']}/{s['ko_n']}</strong> knockout qualifiers right, including champion
-    <strong>{champ}</strong> (1&#8209;0&nbsp;AET vs Argentina).
+  <h1 class="ed-title">Tempo called the World Cup before kick-off.</h1>
+  <p class="ed-lead">
+    Every forecast below was locked into Git before the match started. Click any row to inspect
+    the pre-match probabilities, XGBoost feature drivers, and official score side by side.
   </p>
-  <div class="kpi-strip">
-    <div class="kpi-tile kpi-tile--gold">
-      <div class="kpi-label">1X2 Accuracy (90m)</div>
-      <div class="kpi-value">{s['acc_90m']:.1%}</div>
-      <div class="kpi-sub">{s['correct_90m']} / {s['archived_n']} pre-match calls</div>
+  <div class="ed-kpis">
+    <div class="ed-kpi">
+      <span class="ed-kpi-lbl">1X2 Calls (90m)</span>
+      <span class="ed-kpi-val ed-kpi-val--gold">{s['acc_90m']:.1%}</span>
+      <span class="ed-kpi-sub">{s['correct_90m']} of {s['archived_n']} exact</span>
+      <div class="ed-meter"><div class="ed-meter-fill" style="width:{s['acc_90m']*100:.1f}%;"></div></div>
     </div>
-    <div class="kpi-tile">
-      <div class="kpi-label">Pre-Match RPS</div>
-      <div class="kpi-value kpi-value--win">{s['mean_rps']:.4f}</div>
-      <div class="kpi-sub">−{rps_delta:.3f} vs uniform {s['rps_uniform']:.3f}</div>
+    <div class="ed-kpi">
+      <span class="ed-kpi-lbl">Pre-Match RPS</span>
+      <span class="ed-kpi-val ed-kpi-val--win">{s['mean_rps']:.4f}</span>
+      <span class="ed-kpi-sub">−{rps_delta:.3f} vs uniform {s['rps_uniform']:.3f}</span>
+      <div class="ed-meter"><div class="ed-meter-fill ed-meter-fill--win" style="width:{max(15, min(100, (1 - s['mean_rps']/0.35)*100)):.1f}%;"></div></div>
     </div>
-    <div class="kpi-tile">
-      <div class="kpi-label">KO Qualifiers</div>
-      <div class="kpi-value">{s['ko_acc']:.1%}</div>
-      <div class="kpi-sub">{s['ko_correct']} / {s['ko_n']} R32→Final incl. ET/pens</div>
+    <div class="ed-kpi">
+      <span class="ed-kpi-lbl">KO Qualifiers</span>
+      <span class="ed-kpi-val ed-kpi-val--gold">{s['ko_correct']}/{s['ko_n']}</span>
+      <span class="ed-kpi-sub">{s['ko_acc']:.1%} · 7/7 from QF on</span>
+      <div class="ed-meter"><div class="ed-meter-fill" style="width:{s['ko_acc']*100:.1f}%;"></div></div>
     </div>
-    <div class="kpi-tile">
-      <div class="kpi-label">Champion</div>
-      <div class="kpi-value kpi-value--text">{champ_flag} {champ}</div>
-      <div class="kpi-sub">Pre-Final: {champ_note} (39% vs 36%)</div>
+    <div class="ed-kpi">
+      <span class="ed-kpi-lbl">Champion Called</span>
+      <span class="ed-kpi-val ed-kpi-val--team">{cf} {champ}</span>
+      <span class="ed-kpi-sub">Final: 39% vs 36% · 1–0 AET</span>
     </div>
   </div>
-</div>"""
+</section>"""
 
 
-def _result_card_html(row: pd.Series) -> str:
-    home = str(row["home_team"])
-    away = str(row["away_team"])
-    hf = flag_img(get_flag_code(home), width=24, team_name=home)
-    af = flag_img(get_flag_code(away), width=24, team_name=away)
+def _final_spotlight_html(row: pd.Series) -> str:
+    home, away = str(row["home_team"]), str(row["away_team"])
+    hf = flag_img(get_flag_code(home), width=26, team_name=home)
+    af = flag_img(get_flag_code(away), width=26, team_name=away)
+    ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
+    mid = str(row["match_id"])
+    return f"""
+<a class="ed-spotlight" href="?page=match-detail&m={mid}" aria-label="Open World Cup Final post-mortem">
+  <div>
+    <div class="ed-spot-kicker">Featured Post-Mortem · Final · July 19, 2026</div>
+    <div class="ed-spot-teams">
+      {hf} {home}
+      <span class="ed-spot-score">0–0</span>
+      {away} {af}
+      <span style="font-family:var(--ff-mono);font-size:0.72rem;color:var(--gold);font-weight:600;">1–0 AET</span>
+    </div>
+    <span class="ed-spot-cta">Inspect XGBoost waterfall &amp; breakdown →</span>
+  </div>
+  <div>
+    <div class="sb-prob-txt" style="margin-bottom:5px;">
+      <span>{home} <strong style="color:var(--text);">{ph:.1%}</strong></span>
+      <span>Draw {pd_:.1%}</span>
+      <span>{away} {pa:.1%}</span>
+    </div>
+    <div class="prob-bar-track" style="height:26px;">
+      <div class="prob-seg seg-home" style="flex:{ph:.4f};">{ph:.0%}</div>
+      <div class="prob-seg seg-draw" style="flex:{pd_:.4f};">{pd_:.0%}</div>
+      <div class="prob-seg seg-away" style="flex:{pa:.4f};">{pa:.0%}</div>
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-top:6px;font-family:var(--ff-mono);font-size:0.64rem;color:var(--text-muted);">
+      <span>RPS <strong style="color:var(--win);">{float(row['rps']):.4f}</strong> · git:{row['commit_sha']}</span>
+      <span style="color:var(--gold);">✓ Champion called</span>
+    </div>
+  </div>
+</a>"""
+
+
+def _scoreboard_row_html(row: pd.Series) -> str:
+    mid = str(row["match_id"])
+    home, away = str(row["home_team"]), str(row["away_team"])
+    hf = flag_img(get_flag_code(home), width=18, team_name=home)
+    af = flag_img(get_flag_code(away), width=18, team_name=away)
     grp = str(row["group_label"])
     stage_lbl = f"Grp {grp}" if len(grp) == 1 else grp
     try:
@@ -134,56 +156,50 @@ def _result_card_html(row: pd.Series) -> str:
     except Exception:
         date_lbl = str(row["date"])
 
+    hs, as_ = int(row["home_score"]), int(row["away_score"])
+    note = str(row.get("result_note", "") or "").lower()
+    score_suffix = " AET" if "extra time" in note else (" P" if "penalt" in note else "")
+    score_txt = f"{hs}–{as_}{score_suffix}"
+
     badge_lbl, badge_cls = format_result_badge(row)
-    card_mod = (
-        "rec-card--hit" if badge_cls == "verdict-hit"
-        else ("rec-card--ko" if badge_cls == "verdict-ko"
-              else ("rec-card--miss" if badge_cls == "verdict-miss" else ""))
+    short_badge = (
+        "✓ HIT" if badge_cls == "verdict-hit"
+        else ("✓ QUAL" if badge_cls == "verdict-ko"
+              else ("✗ MISS" if badge_cls == "verdict-miss" else "PRE-LAUNCH"))
     )
-    score_txt = format_score_display(row)
 
     if bool(row["has_prematch_pred"]):
         ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
-        bar_html = _prob_bar_html(ph, pd_, pa, home, away)
         call_txt = short_outcome_label(str(row["pred_call"]), home, away)
         conf_pct = float(row["pred_conf"])
-        conf_fmt = f"{conf_pct:.1%}" if abs(ph - pa) < 0.015 else f"{conf_pct:.0%}"
-        rps_val = float(row["rps"])
-        sha = str(row.get("commit_sha", ""))
-        footer = (
-            f'<div class="rec-footer">'
-            f'<span>Pre-match call: <strong style="color:var(--text);">{call_txt}</strong> ({conf_fmt})</span>'
-            f'<span>RPS <strong style="color:var(--text);">{rps_val:.3f}</strong> · '
-            f'<span class="sha-chip">git:{sha}</span></span>'
-            f'</div>'
+        conf_str = f"{conf_pct:.1%}" if abs(ph - pa) < 0.015 else f"{conf_pct:.0%}"
+        prob_col = (
+            f'<div class="sb-prob-wrap">'
+            f'<div class="sb-prob-txt"><span>{call_txt}</span><span>{conf_str}</span></div>'
+            f'<div class="prob-bar-track" style="height:6px;border-radius:99px;">'
+            f'<div class="prob-seg seg-home" style="flex:{ph:.4f};"></div>'
+            f'<div class="prob-seg seg-draw" style="flex:{pd_:.4f};"></div>'
+            f'<div class="prob-seg seg-away" style="flex:{pa:.4f};"></div>'
+            f'</div></div>'
         )
+        rps_col = f'<div class="sb-rps"><strong>{float(row["rps"]):.3f}</strong></div>'
     else:
-        bar_html = (
-            '<div style="font-family:var(--ff-mono);font-size:0.68rem;color:var(--text-muted);'
-            'background:var(--surface-raised);border:1px dashed var(--border);border-radius:6px;'
-            'padding:0.42rem 0.65rem;">Played before Tempo launched (Jun 19) — official result archived without backfilling a prediction.</div>'
-        )
-        footer = (
-            '<div class="rec-footer">'
-            '<span>Excluded from headline accuracy &amp; RPS</span>'
-            f'<span>{date_lbl} 2026</span>'
-            '</div>'
-        )
+        prob_col = '<div class="sb-prob-wrap"><div class="sb-prob-txt"><span>Before Jun 19 launch</span></div></div>'
+        rps_col = '<div class="sb-rps">—</div>'
 
-    return f"""
-<div class="rec-card {card_mod}">
-  <div class="rec-head">
-    <span class="match-chip" style="margin:0;">WC26 · {stage_lbl} · {date_lbl}</span>
-    <span class="verdict-badge {badge_cls}">{badge_lbl}</span>
-  </div>
-  <div class="rec-teams">
-    <div class="rec-team">{hf}<span class="rec-team-name">{home}</span></div>
-    <span class="score-pill">{score_txt}</span>
-    <div class="rec-team rec-team--away"><span class="rec-team-name">{away}</span>{af}</div>
-  </div>
-  {bar_html}
-  {footer}
-</div>"""
+    return (
+        f'<a class="sb-row" href="?page=match-detail&m={mid}">'
+        f'<div class="sb-stage"><strong>{stage_lbl}</strong>{date_lbl}</div>'
+        f'<div class="sb-match">'
+        f'<span class="sb-team">{hf} {home}</span>'
+        f'<span class="sb-score">{score_txt}</span>'
+        f'<span class="sb-team">{af} {away}</span>'
+        f'</div>'
+        f'{prob_col}'
+        f'{rps_col}'
+        f'<div class="sb-verdict"><span class="verdict-badge {badge_cls}" title="{badge_lbl}">{short_badge}</span></div>'
+        f'</a>'
+    )
 
 
 def render(theme=DARK) -> None:
@@ -191,101 +207,91 @@ def render(theme=DARK) -> None:
     if archive.empty:
         st.markdown(
             '<div class="no-data"><h3>Archive unavailable</h3>'
-            '<p>Run <code>python scripts/build_wc2026_archive.py</code> to generate '
-            'the verified 2026 World Cup record.</p></div>',
+            '<p>Run <code>python scripts/build_wc2026_archive.py</code>.</p></div>',
             unsafe_allow_html=True,
         )
         return
 
     summary = compute_tournament_summary(archive)
-    st.markdown(_hero_summary_html(summary), unsafe_allow_html=True)
+    st.markdown(_hero_html(summary), unsafe_allow_html=True)
 
-    # ── Filters ───────────────────────────────────────────────────────────────
-    verdict_filter = st.radio(
-        "Outcome filter",
-        ["Pre-match (76)", "All (104)", "Hits", "Misses", "KO", "Upsets", "Pre-launch"],
+    # ── Featured World Cup Final spotlight (Peak-End & Serial Position) ──────
+    final_rows = archive[archive["stage"] == "Final"]
+    if not final_rows.empty:
+        st.markdown(_final_spotlight_html(final_rows.iloc[0]), unsafe_allow_html=True)
+
+    # ── Hick's Law: 4 clean primary views ────────────────────────────────────
+    mode = st.radio(
+        "View",
+        ["Knockouts (32)", "All Pre-Match (76)", "Biggest Upsets", "Full Archive (104)"],
         horizontal=True,
         label_visibility="collapsed",
-        key="arc_verdict_filter",
+        key="ed_view_mode",
     )
-    c_stg, c_srt, c_q = st.columns([1.2, 1.4, 2.2])
-    with c_stg:
-        stage_filter = st.selectbox(
-            "Stage",
-            ["All stages", "Final", "3P", "SF", "QF", "R16", "R32", "Group"],
-            label_visibility="collapsed",
-            key="arc_stage_filter",
-        )
-    with c_srt:
-        sort_by = st.selectbox(
-            "Sort",
-            ["Stage (Final → Group)", "Date (newest first)", "Date (oldest first)", "Best RPS (hits)", "Worst RPS (upsets)"],
-            label_visibility="collapsed",
-            key="arc_sort_by",
-        )
-    with c_q:
-        team_query = st.text_input(
-            "Filter by team",
-            placeholder="Search team (e.g. Spain, Argentina, Norway, Brazil)…",
-            label_visibility="collapsed",
-            key="arc_team_search",
-        ).strip().lower()
+
+    with st.expander("Filter by stage, team, or sort order"):
+        c1, c2, c3 = st.columns([1.2, 1.4, 2])
+        with c1:
+            stage_filter = st.selectbox(
+                "Stage",
+                ["All stages", "Final", "3P", "SF", "QF", "R16", "R32", "Group"],
+                key="ed_stage_filter",
+            )
+        with c2:
+            sort_by = st.selectbox(
+                "Sort",
+                ["Stage (Final → Group)", "Date (newest)", "Date (oldest)", "Best RPS", "Worst RPS"],
+                key="ed_sort_by",
+            )
+        with c3:
+            team_q = st.text_input(
+                "Search team",
+                placeholder="e.g. Spain, Argentina, Norway, Brazil…",
+                key="ed_team_q",
+            ).strip().lower()
 
     view = archive.copy()
-    if verdict_filter == "Pre-match (76)":
-        view = view[view["has_prematch_pred"]]
-    elif verdict_filter == "Hits":
-        view = view[view["has_prematch_pred"] & (view["is_correct_90m"] == True)]
-    elif verdict_filter == "Misses":
-        view = view[view["has_prematch_pred"] & (view["is_correct_90m"] == False)]
-    elif verdict_filter == "KO":
+    if mode == "Knockouts (32)":
         view = view[view["is_knockout"]]
-    elif verdict_filter == "Upsets":
-        view = view[view["has_prematch_pred"] & (view["p_actual"] < 0.25)]
-    elif verdict_filter == "Pre-launch":
-        view = view[~view["has_prematch_pred"]]
+    elif mode == "All Pre-Match (76)":
+        view = view[view["has_prematch_pred"]]
+    elif mode == "Biggest Upsets":
+        view = view[view["has_prematch_pred"] & (view["p_actual"] < 0.28)]
 
     if stage_filter != "All stages":
         view = view[view["stage"] == stage_filter]
-
-    if team_query:
+    if team_q:
         view = view[
-            view["home_team"].str.lower().str.contains(team_query, na=False)
-            | view["away_team"].str.lower().str.contains(team_query, na=False)
+            view["home_team"].str.lower().str.contains(team_q, na=False)
+            | view["away_team"].str.lower().str.contains(team_q, na=False)
         ]
 
-    if sort_by == "Stage (Final → Group)":
-        view = view.sort_values(["stage_order", "date", "kickoff_time"], ascending=[False, False, False])
-    elif sort_by == "Date (newest first)":
-        view = view.sort_values(["date", "kickoff_time"], ascending=[False, False])
-    elif sort_by == "Date (oldest first)":
-        view = view.sort_values(["date", "kickoff_time"], ascending=[True, True])
-    elif sort_by == "Best RPS (hits)":
-        view = view.sort_values(["has_prematch_pred", "rps"], ascending=[False, True])
-    else:
+    if mode == "Biggest Upsets" or sort_by == "Worst RPS":
         view = view.sort_values(["has_prematch_pred", "rps"], ascending=[False, False])
-
-    view = view.reset_index(drop=True)
-
-    st.markdown(
-        f'<div class="sec-heading" style="margin-top:0.9rem;">Showing {len(view)} match(es)'
-        f' — pre-match forecast vs. official result</div>',
-        unsafe_allow_html=True,
-    )
+    elif sort_by == "Best RPS":
+        view = view.sort_values(["has_prematch_pred", "rps"], ascending=[False, True])
+    elif sort_by == "Date (newest)":
+        view = view.sort_values(["date", "kickoff_time"], ascending=[False, False])
+    elif sort_by == "Date (oldest)":
+        view = view.sort_values(["date", "kickoff_time"], ascending=[True, True])
+    else:
+        view = view.sort_values(["stage_order", "date", "kickoff_time"], ascending=[False, False, False])
 
     if view.empty:
         st.markdown(
             '<div class="no-data" style="padding:2rem;">'
-            '<h3>No matching fixtures</h3>'
-            '<p>Clear the team search or broaden the stage/outcome filter.</p>'
-            '</div>',
+            '<h3>No matches fit those filters</h3>'
+            '<p>Try clearing the team search or switching back to All Pre-Match.</p></div>',
             unsafe_allow_html=True,
         )
     else:
-        cols = st.columns(2)
-        for idx, (_, row) in enumerate(view.iterrows()):
-            with cols[idx % 2]:
-                st.markdown(_result_card_html(row), unsafe_allow_html=True)
+        header_hint = (
+            f'<div class="sb-link-hint">'
+            f'<span>{len(view)} matches · click any row for full post-mortem &amp; XGBoost drivers</span>'
+            f'<span>STAGE · SCORE · PRE-MATCH PICK · RPS · VERDICT</span></div>'
+        )
+        rows_html = "".join(_scoreboard_row_html(r) for _, r in view.iterrows())
+        st.markdown(header_hint + f'<div class="sb-list">{rows_html}</div>', unsafe_allow_html=True)
 
     st.markdown(
         '<p class="data-stamp" style="margin-top:1.5rem;">'

@@ -68,6 +68,7 @@ def _ko_tile_html(row: pd.Series, is_final: bool = False) -> str:
     tag = f"FINAL{suffix} · " if is_final else (f"3P · " if str(row["stage"]) == "3P" else (f"{suffix.strip()} · " if suffix else ""))
 
     return f"""
+<a class="ko-tile-link" href="?page=match-detail&m={row['match_id']}">
 <div class="ko-tile {mod}">
   <div class="{h_cls}"><span>{hf} {home}</span><span class="ko-score">{hs}</span></div>
   <div class="{a_cls}"><span>{af} {away}</span><span class="ko-score">{as_}</span></div>
@@ -75,7 +76,7 @@ def _ko_tile_html(row: pd.Series, is_final: bool = False) -> str:
     <span>{tag}Fav: {fav} {fav_pct:.0%}</span>
     <span style="color:{badge_color};font-weight:700;">{badge_txt}</span>
   </div>
-</div>"""
+</div></a>"""
 
 
 def _round_col_html(title: str, df_round: pd.DataFrame, is_final_col: bool = False) -> str:
@@ -212,14 +213,11 @@ def render(theme=DARK) -> None:
     )
     st.markdown(bracket_html, unsafe_allow_html=True)
 
-    # ── Round of 32 grid ──────────────────────────────────────────────────────
-    st.markdown(
-        f'<div class="sec-heading">Round of 32 — {int(r32["is_ko_adv_correct"].sum())}/{len(r32)} advancing teams called</div>',
-        unsafe_allow_html=True,
-    )
-    r32_sorted = r32.sort_values(["date", "kickoff_time"]).reset_index(drop=True)
-    r32_html = '<div class="ko-grid">' + "".join(_ko_tile_html(r) for _, r in r32_sorted.iterrows()) + '</div>'
-    st.markdown(r32_html, unsafe_allow_html=True)
+    # ── Round of 32 (Progressive Disclosure) ──────────────────────────────────
+    with st.expander(f"Round of 32 — {int(r32['is_ko_adv_correct'].sum())}/{len(r32)} advancing teams called (click to expand)"):
+        r32_sorted = r32.sort_values(["date", "kickoff_time"]).reset_index(drop=True)
+        r32_html = '<div class="ko-grid">' + "".join(_ko_tile_html(r) for _, r in r32_sorted.iterrows()) + '</div>'
+        st.markdown(r32_html, unsafe_allow_html=True)
 
     # ── Official Road-to-Final Heatmap ────────────────────────────────────────
     with st.spinner("Loading official advancement ladder…"):

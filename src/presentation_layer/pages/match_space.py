@@ -156,19 +156,20 @@ def _confusion_matrix_fig(df: pd.DataFrame) -> go.Figure:
 
 def _selected_comparison_html(row: pd.Series) -> str:
     home, away = str(row["home_team"]), str(row["away_team"])
-    hf = flag_img(get_flag_code(home), width=24, team_name=home)
-    af = flag_img(get_flag_code(away), width=24, team_name=away)
+    hf = flag_img(get_flag_code(home), width=22, team_name=home)
+    af = flag_img(get_flag_code(away), width=22, team_name=away)
     badge_lbl, badge_cls = format_result_badge(row)
     ph, pd_, pa = float(row["p_home"]), float(row["p_draw"]), float(row["p_away"])
     act_code = str(row["outcome_90m"])
     pred_lbl = short_outcome_label(str(row["pred_call"]), home, away)
     act_lbl = short_outcome_label(act_code, home, away)
     score_txt = format_score_display(row)
+    mid = str(row["match_id"])
     return f"""
-<div class="side-grid">
-  <div class="side-panel">
-    <div class="side-panel-label">Predicted Match Space (Pre-Match · git:{row['commit_sha']})</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.65rem;">
+<div class="ed-split">
+  <div class="ed-split-col">
+    <div class="side-panel-label">Pre-Match Space · git:{row['commit_sha']}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.6rem;">
       <span style="font-family:var(--ff-display);font-weight:800;font-size:1.05rem;color:var(--text);">
         {hf} {home} vs {away} {af}
       </span>
@@ -183,17 +184,20 @@ def _selected_comparison_html(row: pd.Series) -> str:
       Favored: <strong style="color:var(--text);">{pred_lbl}</strong> ({float(row['pred_conf']):.1%}) · {row['stage']} · {row['date']}
     </div>
   </div>
-  <div class="side-panel">
+  <div class="ed-split-col">
     <div class="side-panel-label">Actual Outcome on Pitch</div>
-    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;margin-bottom:0.5rem;">
-      <span style="font-family:var(--ff-mono);font-weight:700;font-size:1.55rem;color:var(--gold);">{score_txt}</span>
-      <span style="font-family:var(--ff-mono);font-size:0.78rem;color:var(--text);">{act_lbl}</span>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.5rem;margin-bottom:0.45rem;">
+      <span style="font-family:var(--ff-mono);font-weight:700;font-size:1.65rem;color:var(--gold);">{score_txt}</span>
+      <span style="font-family:var(--ff-mono);font-size:0.8rem;color:var(--text);">{act_lbl}</span>
     </div>
-    <div style="display:flex;flex-wrap:wrap;gap:0.85rem;font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);margin-top:0.45rem;">
+    <div style="display:flex;flex-wrap:wrap;gap:0.9rem;font-family:var(--ff-mono);font-size:0.72rem;color:var(--text-muted);margin-bottom:0.65rem;">
       <span>P(actual): <strong style="color:var(--text);">{float(row['p_actual']):.1%}</strong></span>
       <span>RPS: <strong style="color:var(--text);">{float(row['rps']):.4f}</strong></span>
       <span>Log-Loss: <strong style="color:var(--text);">{float(row['log_loss']):.3f}</strong></span>
     </div>
+    <a href="?page=match-detail&m={mid}" style="font-family:var(--ff-mono);font-size:0.7rem;color:var(--gold);text-decoration:none;">
+      Open full Match Detail &amp; waterfall →
+    </a>
   </div>
 </div>"""
 
@@ -304,18 +308,18 @@ def render(theme=DARK) -> None:
         n_draws_pred = int((view["pred_call"] == "D").sum())
         avg_p_hit = float(view.loc[is_hit, "p_actual"].mean()) if is_hit.any() else 0.0
         avg_p_miss = float(view.loc[~is_hit, "p_actual"].mean()) if (~is_hit).any() else 0.0
+        draw_word = "time" if n_draws_pred == 1 else "times"
         st.markdown(
-            f'<div class="side-panel" style="margin-top:0.35rem;">'
-            f'<p style="font-size:0.86rem;color:var(--text-muted);line-height:1.55;margin:0 0 0.7rem;">'
-            f'Under proper scoring rules (RPS / log-loss), a well-calibrated model rarely gives Draw '
-            f'the highest single probability even when it occurs frequently. '
-            f'In this slice, <strong style="color:var(--text);">{n_draws_actual}</strong> matches finished level '
-            f'while Draw was the single top pick <strong style="color:var(--text);">{n_draws_pred}</strong> times.</p>'
-            f'<div class="kpi-strip" style="grid-template-columns:1fr 1fr;">'
-            f'<div class="kpi-tile"><div class="kpi-label">Avg P(actual) on hits</div>'
-            f'<div class="kpi-value kpi-value--win" style="font-size:1.25rem;">{avg_p_hit:.1%}</div></div>'
-            f'<div class="kpi-tile"><div class="kpi-label">Avg P(actual) on misses</div>'
-            f'<div class="kpi-value" style="color:var(--loss);font-size:1.25rem;">{avg_p_miss:.1%}</div></div>'
+            f'<div class="side-panel" style="margin-top:0.35rem;border:none;padding-left:0;background:transparent;">'
+            f'<p style="font-size:0.88rem;color:var(--text-muted);line-height:1.6;margin:0 0 1rem;">'
+            f'Under proper scoring rules (RPS / log-loss), a calibrated model rarely picks Draw as the '
+            f'single likeliest outcome. In this slice, <strong style="color:var(--text);">{n_draws_actual}</strong> '
+            f'matches finished level while Draw was the top pick <strong style="color:var(--text);">{n_draws_pred}</strong> {draw_word}.</p>'
+            f'<div class="ed-kpis" style="grid-template-columns:1fr 1fr;">'
+            f'<div class="ed-kpi"><span class="ed-kpi-lbl">Avg P(actual) on hits</span>'
+            f'<span class="ed-kpi-val ed-kpi-val--win">{avg_p_hit:.1%}</span></div>'
+            f'<div class="ed-kpi"><span class="ed-kpi-lbl">Avg P(actual) on misses</span>'
+            f'<span class="ed-kpi-val" style="color:var(--loss);">{avg_p_miss:.1%}</span></div>'
             f'</div></div>',
             unsafe_allow_html=True,
         )

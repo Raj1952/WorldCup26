@@ -1,5 +1,5 @@
 """
-Share Card — Portfolio Report Card & Individual Match Proof Exports (1200×630 PNG).
+Share Card — Centered Portfolio Report Card + Copy-Ready Post Caption.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def render(theme=DARK) -> None:
         '<div class="page-header">'
         '<h1>Share Card — Proof of Record</h1>'
         '<p class="subtitle">'
-        'Export a 1200×630 LinkedIn-ready tournament report card or an individual match proof card'
+        'Download a crisp 1200×630 PNG ready for LinkedIn, X, or your resume portfolio'
         '</p>'
         '</div>',
         unsafe_allow_html=True,
@@ -41,26 +41,46 @@ def render(theme=DARK) -> None:
 
     mode = st.radio(
         "Card type",
-        ["Tournament Report Card (76 pre-match calls)", "Individual Match Proof Card"],
+        ["Tournament Report Card (76 calls)", "Individual Match Proof Card"],
         horizontal=True,
-        key="sc_mode",
+        label_visibility="collapsed",
+        key="sc_mode_v2",
     )
 
     if mode.startswith("Tournament"):
         summary = compute_tournament_summary(archive)
         sdf = stage_breakdown(archive)
 
-        st.markdown('<div class="sec-heading">Preview — 2026 World Cup Final Report Card</div>', unsafe_allow_html=True)
-        st.markdown(report_card_html(summary, sdf), unsafe_allow_html=True)
-
-        png_bytes = report_card_png(summary, sdf)
-        st.download_button(
-            label="Download Report Card PNG  (1200×630)",
-            data=png_bytes,
-            file_name="tempo_wc2026_final_report_card.png",
-            mime="image/png",
-            type="primary",
+        st.markdown(
+            f'<div class="sc-center">{report_card_html(summary, sdf)}'
+            f'<div class="sc-meta-bar"><span>PNG · 1200×630 px · 2× Retina</span>'
+            f'<span>76 git-verified pre-match snapshots</span></div></div>',
+            unsafe_allow_html=True,
         )
+
+        _, c_btn, _ = st.columns([1.15, 1.3, 1.15])
+        with c_btn:
+            st.download_button(
+                label="Download Report Card PNG",
+                data=report_card_png(summary, sdf),
+                file_name="tempo_wc2026_final_report_card.png",
+                mime="image/png",
+                type="primary",
+                width="stretch",
+            )
+
+        with st.expander("Copy-ready LinkedIn / X caption"):
+            caption = (
+                f"I built Tempo to predict the 2026 FIFA World Cup — every forecast committed to Git before kick-off.\n\n"
+                f"Final verified record (Jun 19–Jul 19, 2026):\n"
+                f"• {summary['correct_90m']}/{summary['archived_n']} exact 90-min calls ({summary['acc_90m']:.1%})\n"
+                f"• {summary['ko_correct']}/{summary['ko_n']} knockout qualifiers ({summary['ko_acc']:.1%}, 7/7 from QF on)\n"
+                f"• {summary['mean_rps']:.4f} pre-match RPS (beats uniform {summary['rps_uniform']:.3f} & holdout 0.1671)\n"
+                f"• Champion called: {summary['champion']} (1–0 AET vs Argentina)\n\n"
+                f"Full interactive post-mortem: https://tempo-worldcup26.streamlit.app/\n"
+                f"Code & commit log: https://github.com/Raj1952/WorldCup26"
+            )
+            st.code(caption, language=None)
     else:
         arch = archive[archive["has_prematch_pred"]].sort_values(
             ["stage_order", "date", "kickoff_time"], ascending=[False, False, False]
@@ -69,25 +89,24 @@ def render(theme=DARK) -> None:
             f"{r['stage']} · {r['home_team']} {int(r['home_score'])}–{int(r['away_score'])} {r['away_team']} ({r['date']})"
             for _, r in arch.iterrows()
         ]
-        sel = st.selectbox("Select verified match", labels, index=0, key="sc_match_sel")
+        sel = st.selectbox("Select verified match", labels, index=0, key="sc_match_sel_v2")
         row = arch.iloc[labels.index(sel)]
 
-        st.markdown('<div class="sec-heading">Preview — Match Proof Card</div>', unsafe_allow_html=True)
-        st.markdown(match_proof_html(row), unsafe_allow_html=True)
-
-        png_bytes = match_proof_png(row)
-        fname = f"tempo_{row['home_team'].lower().replace(' ', '_')}_vs_{row['away_team'].lower().replace(' ', '_')}.png"
-        st.download_button(
-            label="Download Match Card PNG  (1200×630)",
-            data=png_bytes,
-            file_name=fname,
-            mime="image/png",
-            type="primary",
+        st.markdown(
+            f'<div class="sc-center">{match_proof_html(row)}'
+            f'<div class="sc-meta-bar"><span>PNG · 1200×630 px · 2× Retina</span>'
+            f'<span>Verified · git:{row["commit_sha"]}</span></div></div>',
+            unsafe_allow_html=True,
         )
 
-    st.markdown(
-        '<p class="data-stamp" style="margin-top:1.25rem;">'
-        'All numbers verified against 76 git-committed pre-match snapshots · '
-        '28 pre-launch matches (Jun 11–18) excluded from KPIs</p>',
-        unsafe_allow_html=True,
-    )
+        _, c_btn, _ = st.columns([1.15, 1.3, 1.15])
+        with c_btn:
+            fname = f"tempo_{row['home_team'].lower().replace(' ', '_')}_vs_{row['away_team'].lower().replace(' ', '_')}.png"
+            st.download_button(
+                label="Download Match Card PNG",
+                data=match_proof_png(row),
+                file_name=fname,
+                mime="image/png",
+                type="primary",
+                width="stretch",
+            )

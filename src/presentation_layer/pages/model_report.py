@@ -72,36 +72,36 @@ def _dual_audit_html(live: dict, holdout: dict) -> str:
         else f"within {live['mean_rps'] - (h_rps or 0):.4f} of holdout"
     )
     return f"""
-<div class="side-grid">
-  <div class="side-panel" style="border-color:rgba(232,184,75,0.42);">
+<div class="ed-split" style="margin-top:0.25rem;">
+  <div class="ed-split-col">
     <div class="side-panel-label" style="color:var(--gold);">Live 2026 World Cup · Strictly Pre-Match (n = {live['archived_n']})</div>
-    <div style="display:flex;align-items:baseline;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.65rem;">
-      <span style="font-family:var(--ff-mono);font-size:2.4rem;font-weight:700;color:var(--gold);line-height:1;font-variant-numeric:tabular-nums;">
+    <div style="display:flex;align-items:baseline;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+      <span style="font-family:var(--ff-mono);font-size:clamp(2.2rem,4vw,3rem);font-weight:700;color:var(--gold);line-height:1;font-variant-numeric:tabular-nums;">
         {live['mean_rps']:.4f}
       </span>
       <span class="verdict-badge verdict-hit">{delta_txt}</span>
     </div>
-    <div style="font-family:var(--ff-mono);font-size:0.74rem;color:var(--text-muted);line-height:1.7;">
+    <div style="font-family:var(--ff-mono);font-size:0.74rem;color:var(--text-muted);line-height:1.75;">
       1X2 Acc (90m): <strong style="color:var(--text);">{live['acc_90m']:.1%}</strong> ({live['correct_90m']}/{live['archived_n']}) ·
-      KO Qualifiers: <strong style="color:var(--text);">{live['ko_acc']:.1%}</strong> ({live['ko_correct']}/{live['ko_n']})<br>
+      KO: <strong style="color:var(--text);">{live['ko_acc']:.1%}</strong> ({live['ko_correct']}/{live['ko_n']})<br>
       Log-Loss: <strong style="color:var(--text);">{live['mean_log_loss']:.4f}</strong> ·
       Brier: <strong style="color:var(--text);">{live['mean_brier']:.4f}</strong> ·
       vs Uniform <strong style="color:var(--win);">{live['rps_uniform']:.3f}</strong>
     </div>
   </div>
-  <div class="side-panel">
+  <div class="ed-split-col">
     <div class="side-panel-label">Historical Holdout · Untouched Test Split (n = {int(h_n):,})</div>
-    <div style="display:flex;align-items:baseline;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.65rem;">
-      <span style="font-family:var(--ff-mono);font-size:2.4rem;font-weight:700;color:var(--text);line-height:1;font-variant-numeric:tabular-nums;">
+    <div style="display:flex;align-items:baseline;gap:0.9rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+      <span style="font-family:var(--ff-mono);font-size:clamp(2.2rem,4vw,3rem);font-weight:700;color:var(--text);line-height:1;font-variant-numeric:tabular-nums;">
         {h_rps_s}
       </span>
       <span class="verdict-badge verdict-neutral">Pre-tournament baseline</span>
     </div>
-    <div style="font-family:var(--ff-mono);font-size:0.74rem;color:var(--text-muted);line-height:1.7;">
+    <div style="font-family:var(--ff-mono);font-size:0.74rem;color:var(--text-muted);line-height:1.75;">
       1X2 Acc (secondary): <strong style="color:var(--text);">{f'{h_acc:.1%}' if h_acc is not None else '—'}</strong><br>
       Log-Loss: <strong style="color:var(--text);">{f'{h_ll:.4f}' if h_ll is not None else '—'}</strong> ·
       Brier: <strong style="color:var(--text);">{f'{h_brier:.4f}' if h_brier is not None else '—'}</strong> ·
-      Model: <code style="font-size:0.68rem;">{str(holdout.get('model_version','—'))}</code>
+      <code style="font-size:0.66rem;">{str(holdout.get('model_version','—'))}</code>
     </div>
   </div>
 </div>"""
@@ -254,8 +254,8 @@ def _reliability_diagram(cal_hist: pd.DataFrame, live_cal: pd.DataFrame, conf_df
     )
     fig.update_xaxes(**ax)
     fig.update_yaxes(**ax)
-    fig.update_xaxes(range=[0, 1], tickformat=".0%", row=1, col=1)
-    fig.update_yaxes(range=[0, 1], tickformat=".0%", row=1, col=1)
+    fig.update_xaxes(range=[-0.02, 1.04], tickformat=".0%", row=1, col=1)
+    fig.update_yaxes(range=[-0.04, 1.08], tickformat=".0%", row=1, col=1)
     fig.update_xaxes(tickformat=".0%", title_text="Max predicted probability", row=2, col=1)
     fig.update_yaxes(title_text="Matches", row=2, col=1)
     for ann in fig["layout"]["annotations"]:
@@ -268,19 +268,19 @@ def _mini_board_html(df: pd.DataFrame, title: str, accent: str) -> str:
     for _, r in df.iterrows():
         score = format_score_display(r)
         rows_html += (
-            f'<div style="display:flex;justify-content:space-between;align-items:center;'
-            f'gap:0.5rem;padding:0.45rem 0;border-top:1px solid var(--border);font-size:0.8rem;">'
+            f'<a class="lb-row" href="?page=match-detail&m={r["match_id"]}">'
             f'<span style="color:var(--text);"><strong>{r["home_team"]}</strong> {score} '
             f'<strong>{r["away_team"]}</strong> '
-            f'<span style="color:var(--text-muted);font-family:var(--ff-mono);font-size:0.66rem;">{r["stage"]}</span></span>'
-            f'<span style="font-family:var(--ff-mono);font-size:0.7rem;color:{accent};white-space:nowrap;">'
-            f'P(actual) {float(r["p_actual"]):.0%} · RPS {float(r["rps"]):.3f}</span></div>'
+            f'<span style="color:var(--text-muted);font-family:var(--ff-mono);font-size:0.64rem;">{r["stage"]}</span></span>'
+            f'<span style="font-family:var(--ff-mono);font-size:0.68rem;color:{accent};white-space:nowrap;">'
+            f'P {float(r["p_actual"]):.0%} · RPS {float(r["rps"]):.3f}</span></a>'
         )
-    return f"""
-<div class="side-panel">
-  <div class="side-panel-label" style="color:{accent};">{title}</div>
-  {rows_html}
-</div>"""
+    return (
+        f'<div style="padding-top:0.2rem;">'
+        f'<div class="side-panel-label" style="color:{accent};margin-bottom:0.35rem;">{title}</div>'
+        f'<div style="border-top:1px solid var(--border);">{rows_html}</div>'
+        f'</div>'
+    )
 
 
 def render(theme=DARK) -> None:
@@ -333,22 +333,22 @@ def render(theme=DARK) -> None:
     with cu:
         st.markdown(_mini_board_html(upsets, "Top 5 Biggest Upsets Missed", "var(--loss)"), unsafe_allow_html=True)
 
-    # ── Registry table ────────────────────────────────────────────────────────
+    # ── Registry table (Progressive Disclosure) ───────────────────────────────
     if registry:
-        st.markdown('<div class="sec-heading" style="margin-top:1.25rem;">Model Registry (24 verified artifacts)</div>', unsafe_allow_html=True)
-        reg_rows = [
-            {
-                "Version": r.get("version", ""),
-                "Type": r.get("model_type", ""),
-                "Log-Loss": f"{r.get('log_loss_test', 0):.4f}",
-                "Brier": f"{r.get('brier_test', 0):.4f}",
-                "Accuracy": f"{r.get('accuracy_test', 0):.1%}",
-                "Train N": f"{r.get('n_train', 0):,}",
-                "Created": str(r.get("created_at", ""))[:19],
-            }
-            for r in reversed(registry)
-        ]
-        st.dataframe(pd.DataFrame(reg_rows), width="stretch", hide_index=True)
+        with st.expander(f"Inspect full Model Registry ({len(registry)} verified artifacts)"):
+            reg_rows = [
+                {
+                    "Version": r.get("version", ""),
+                    "Type": r.get("model_type", ""),
+                    "Log-Loss": f"{r.get('log_loss_test', 0):.4f}",
+                    "Brier": f"{r.get('brier_test', 0):.4f}",
+                    "Accuracy": f"{r.get('accuracy_test', 0):.1%}",
+                    "Train N": f"{r.get('n_train', 0):,}",
+                    "Created": str(r.get("created_at", ""))[:19],
+                }
+                for r in reversed(registry)
+            ]
+            st.dataframe(pd.DataFrame(reg_rows), width="stretch", hide_index=True)
 
     st.markdown(
         '<p class="data-stamp" style="margin-top:1.25rem;">'

@@ -809,6 +809,220 @@ div[data-testid="stRadio"] p {{
   line-height: 1 !important;
 }}
 
+/* ── Unslopped editorial broadcast system (open canvas, zero card soup) ─── */
+.ed-hero {{
+  padding: 0.75rem 0 1.4rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1.5rem;
+}}
+.ed-eyebrow {{
+  font-family: var(--ff-mono); font-size: 0.66rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--gold); margin-bottom: 0.45rem;
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.5rem;
+}}
+.ed-eyebrow-muted {{ color: var(--text-muted); font-weight: 400; }}
+.ed-title {{
+  font-family: var(--ff-display); font-weight: 900;
+  font-size: clamp(1.9rem, 3.8vw, 2.85rem);
+  letter-spacing: -0.035em; line-height: 1.04;
+  color: var(--text); margin: 0 0 0.55rem;
+}}
+.ed-lead {{
+  font-family: var(--ff-body); font-size: 0.98rem; line-height: 1.55;
+  color: var(--text-muted); margin: 0 0 1.5rem; max-width: 64ch;
+}}
+.ed-kpis {{
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid var(--border);
+}}
+.ed-kpi {{
+  display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;
+}}
+.ed-kpi-lbl {{
+  font-family: var(--ff-mono); font-size: 0.62rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.09em; color: var(--text-muted);
+}}
+.ed-kpi-val {{
+  font-family: var(--ff-mono); font-size: clamp(1.65rem, 2.7vw, 2.35rem);
+  font-weight: 700; line-height: 1.06; color: var(--text);
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+}}
+.ed-kpi-val--gold {{ color: var(--gold); }}
+.ed-kpi-val--win {{ color: var(--win); }}
+.ed-kpi-val--team {{
+  font-family: var(--ff-display); font-weight: 900; font-size: clamp(1.4rem, 2.2vw, 1.95rem);
+  display: inline-flex; align-items: center; gap: 0.45rem;
+}}
+.ed-kpi-sub {{
+  font-family: var(--ff-mono); font-size: 0.67rem; color: var(--text-muted);
+}}
+.ed-meter {{
+  height: 3px; width: 100%; background: var(--surface-raised);
+  border-radius: 99px; overflow: hidden; margin-top: 0.35rem;
+}}
+.ed-meter-fill {{
+  height: 100%; background: var(--gold); border-radius: 99px;
+  transition: width 300ms ease-out;
+}}
+.ed-meter-fill--win {{ background: var(--win); }}
+
+/* Featured Final spotlight (open, asymmetric, zero box clutter) */
+.ed-spotlight {{
+  display: grid; grid-template-columns: 1.25fr 1fr; gap: 1.5rem;
+  align-items: center;
+  padding: 1.15rem 1.35rem;
+  margin-bottom: 1.5rem;
+  background: linear-gradient(90deg, rgba(232,184,75,0.06), rgba(20,20,23,0.4) 65%);
+  border: 1px solid rgba(232,184,75,0.28);
+  border-radius: var(--radius-md);
+  text-decoration: none !important;
+  transition: border-color 150ms ease, transform 150ms ease;
+}}
+.ed-spotlight:hover {{
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}}
+.ed-spot-kicker {{
+  font-family: var(--ff-mono); font-size: 0.62rem; text-transform: uppercase;
+  letter-spacing: 0.1em; color: var(--gold); margin-bottom: 0.35rem;
+}}
+.ed-spot-teams {{
+  font-family: var(--ff-display); font-weight: 900; font-size: clamp(1.15rem, 2vw, 1.55rem);
+  color: var(--text); display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+}}
+.ed-spot-score {{
+  font-family: var(--ff-mono); font-weight: 700; color: var(--gold);
+  font-size: 1.1rem; padding: 0 0.3rem;
+}}
+.ed-spot-cta {{
+  font-family: var(--ff-mono); font-size: 0.68rem; color: var(--gold);
+  margin-top: 0.45rem; display: inline-flex; align-items: center; gap: 0.3rem;
+}}
+
+/* Broadcast scoreboard rows (replaces 76 chunky card boxes) */
+.sb-list {{
+  border-top: 1px solid var(--border);
+  margin-top: 0.35rem;
+}}
+.sb-row {{
+  display: grid;
+  grid-template-columns: 78px 1fr 180px 92px 86px;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.72rem 0.65rem;
+  border-bottom: 1px solid rgba(42,42,49,0.75);
+  text-decoration: none !important;
+  color: inherit !important;
+  min-height: 48px;
+  transition: background 140ms ease, padding-left 140ms ease;
+}}
+.sb-row:hover {{
+  background: rgba(255,255,255,0.025);
+  padding-left: 0.85rem;
+}}
+.sb-row:focus-visible {{
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}}
+.sb-stage {{
+  font-family: var(--ff-mono); font-size: 0.64rem; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.05em; line-height: 1.3;
+}}
+.sb-stage strong {{ color: var(--text); display: block; font-size: 0.68rem; }}
+.sb-match {{
+  display: flex; align-items: center; gap: 0.55rem; min-width: 0;
+  font-family: var(--ff-display); font-weight: 800; font-size: 0.94rem; color: var(--text);
+}}
+.sb-team {{
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
+.sb-score {{
+  font-family: var(--ff-mono); font-weight: 700; font-size: 0.86rem;
+  color: var(--text); background: var(--surface-raised);
+  border: 1px solid var(--border); border-radius: 5px;
+  padding: 2px 8px; flex-shrink: 0; font-variant-numeric: tabular-nums;
+}}
+.sb-prob-wrap {{
+  display: flex; flex-direction: column; gap: 3px;
+}}
+.sb-prob-txt {{
+  font-family: var(--ff-mono); font-size: 0.62rem; color: var(--text-muted);
+  display: flex; justify-content: space-between; font-variant-numeric: tabular-nums;
+}}
+.sb-rps {{
+  font-family: var(--ff-mono); font-size: 0.7rem; color: var(--text-muted);
+  text-align: right; font-variant-numeric: tabular-nums;
+}}
+.sb-rps strong {{ color: var(--text); }}
+.sb-verdict {{ text-align: right; }}
+.sb-link-hint {{
+  font-family: var(--ff-mono); font-size: 0.6rem; color: var(--text-muted);
+  display: flex; justify-content: space-between; padding: 0.4rem 0.65rem 0;
+}}
+
+/* Open split column (no boxed side-panels) */
+.ed-split {{
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;
+  padding: 1.1rem 0 1.25rem;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin: 0.85rem 0 1.35rem;
+}}
+.ed-split-col + .ed-split-col {{
+  border-left: 1px solid var(--border);
+  padding-left: 2rem;
+}}
+
+/* Leaderboard hairline rows */
+.lb-row {{
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 0.65rem; padding: 0.56rem 0.25rem;
+  border-bottom: 1px solid rgba(42,42,49,0.75);
+  text-decoration: none !important; color: inherit !important;
+  font-size: 0.84rem;
+  transition: background 140ms ease;
+}}
+.lb-row:hover {{ background: rgba(255,255,255,0.025); }}
+
+/* Bracket clickable tile */
+a.ko-tile-link {{
+  display: block; text-decoration: none !important; color: inherit !important;
+}}
+a.ko-tile-link:hover .ko-tile {{
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}}
+a.ko-tile-link .ko-tile {{
+  transition: border-color 140ms ease, transform 140ms ease;
+}}
+
+/* Centered Share Card wrapper & CTA alignment */
+.sc-center {{
+  display: flex; flex-direction: column; align-items: center;
+  padding: 1.2rem 0 0.5rem;
+}}
+.sc-meta-bar {{
+  width: 720px; max-width: 100%;
+  display: flex; justify-content: space-between; align-items: center;
+  font-family: var(--ff-mono); font-size: 0.68rem; color: var(--text-muted);
+  margin-top: 0.65rem;
+}}
+
+@media (max-width: 900px) {{
+  .ed-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  .ed-spotlight {{ grid-template-columns: 1fr; gap: 0.9rem; }}
+  .ed-split {{ grid-template-columns: 1fr; gap: 1.25rem; }}
+  .ed-split-col + .ed-split-col {{ border-left: none; padding-left: 0; border-top: 1px solid var(--border); padding-top: 1.1rem; }}
+  .sb-row {{ grid-template-columns: 62px 1fr auto; gap: 0.55rem; }}
+  .sb-prob-wrap, .sb-rps {{ display: none; }}
+}}
+
 /* ── Post-tournament archive components ─────────────────────────────────── */
 .archive-hero {{
   position: relative;
